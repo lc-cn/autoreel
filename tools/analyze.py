@@ -76,7 +76,13 @@ def load(today):
         met = dict(r.get("metrics") or {})
         if r.get("raw"):
             met.update(from_raw(r["raw"]))
-        name = (re.match(r"^(.+?)\d{1,2}月\d{1,2}日", str(r.get("title"))) or [None, h.get("channel", "其他")])[1]
+        name = None
+        if h.get("channel"):
+            try:
+                name = json.load(open(os.path.join(ROOT, "channels", h["channel"], "channel.json"), encoding="utf-8")).get("name")
+            except Exception:
+                pass
+        name = name or (re.match(r"^(.+?)(?:\s*第\d+期|\d{1,2}月\d{1,2}日)", str(r.get("title"))) or [None, h.get("channel", "其他")])[1]
         hour = None  # 实际发布时间：抖音数据里的 create_time（时间戳）或 published（「2026-11-22 09:08」）
         ct = (r.get("raw") or {}).get("create_time")
         if isinstance(ct, (int, float)) and ct > 1e9:
@@ -84,18 +90,34 @@ def load(today):
         else:
             pm = re.search(r"\s(\d{1,2}):\d{2}", str(r.get("published") or ""))
             hour = int(pm[1]) if pm else None
+        if hour is None and h.get("channel"):  # 数据里没有发布时间：按频道设置推算（插件严格按它发布：双日用 publish，单日用 publish_alt）
+            try:
+                sc = json.load(open(os.path.join(ROOT, "channels", h["channel"], "channel.json"), encoding="utf-8")).get("schedule") or {}
+                d0 = datetime.date.fromisoformat(date)
+                alt = sc.get("publish_alt") if d0 >= datetime.date(2026, 11, 28) else None  # 测试发布时间从 11-28 开始
+                at = alt if alt and (d0 - datetime.date(1970, 1, 1)).days % 2 == 1 else sc.get("publish")
+                hour = int(at.split(":")[0]) if at else None
+            except Exception:
+                pass
         rows.append({"hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
                      "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注", "seconds": h.get("seconds"), "m": met})
     return rows
 
 
 def agg(rs):
+    """播放量取中位数；比例和时长按播放量加权（播放只有几个的那期不会把平均值带偏）。"""
     out = {"n": len(rs)}
     for k, _ in M:
-        v = [r["m"][k] for r in rs if isinstance(r["m"].get(k), (int, float))]
-        out[k] = (statistics.median(v) if k == "plays" else statistics.mean(v)) if v else None
-    s = [r["m"]["completion5s"] - r["m"]["bounce2s"] for r in rs if isinstance(r["m"].get("completion5s"), (int, float)) and isinstance(r["m"].get("bounce2s"), (int, float))]
-    out["score"] = statistics.mean(s) if s else None
+        v = [(r["m"][k], max(1, r["m"].get("plays") or 1)) for r in rs if isinstance(r["m"].get(k), (int, float))]
+        if not v:
+            out[k] = None
+        elif k == "plays":
+            out[k] = statistics.median(x for x, _ in v)
+        elif k == "comments":
+            out[k] = statistics.mean(x for x, _ in v)
+        else:
+            out[k] = sum(x * w for x, w in v) / sum(w for _, w in v)
+    out["score"] = out["completion5s"] - out["bounce2s"] if out["completion5s"] is not None and out["bounce2s"] is not None else None
     return out
 
 
@@ -167,7 +189,7 @@ def main():
     chans = sorted({r["channel"] for r in rows}, key=lambda c: -len([r for r in rows if r["channel"] == c]))
     name = {r["channel"]: r["name"] for r in rows}
     md = [f"# 自影 · 数据周报 {today}\n",
-          f"数据：{len(rows)} 期（只算发布满 {SETTLE_DAYS} 天的）。本周 = {d7[5:]} 之后发布的，上周 = {d14[5:]}～{d7[5:]}；形式和钩子对比用最近 28 天。"
+          f"数据：{len(rows)} 期（只算发布满 {SETTLE_DAYS} 天的；比例和时长按播放量加权）。本周 = {d7[5:]} 之后发布的，上周 = {d14[5:]}～{d7[5:]}；形式和钩子对比用最近 28 天。"
           f"「可信」= 两组都至少 {MIN_N} 期且 2 秒跳出率差至少 {GAP:.0f} 个百分点。留存分 = 5秒完播率 − 2秒跳出率，越高越好。\n"]
     md.append("## 各频道：本周 vs 上周\n")
     g = []
@@ -189,7 +211,7 @@ def main():
     md.append("\n## 发布时段（最近 28 天，各频道分开看；频道配了「测试发布时间」才有对比）\n")
     slot = lambda h: "—" if h is None else ("早上（6–10 点）" if h < 10 else "中午（10–14 点）" if h < 14 else "下午（14–18 点）" if h < 18 else "晚上（18 点后）")
     for c in chans:
-        sg = [(s_, agg([r for r in recent if r["channel"] == c and slot(r["hour"]) == s_])) for s_ in sorted({slot(r["hour"]) for r in recent if r["channel"] == c})]
+        sg = [(s_, agg([r for r in recent if r["channel"] == c and slot(r["hour"]) == s_])) for s_ in sorted({slot(r["hour"]) for r in recent if r["channel"] == c and r["hour"] is not None})]
         if len(sg) > 1:
             md.append(f"\n**{name[c]}**\n\n" + table("时段", sg) + "\n" + compare(sg) + "\n")
     md.append("\n## 2 秒跳出率最低 / 最高的 5 期（最近 28 天，供复盘找共同点）\n")
