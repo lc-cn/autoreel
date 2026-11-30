@@ -274,11 +274,22 @@ def _kinetic(G, S, ctx, data, times, dur, spoken):
                 marked = marked.replace(w, f"**{w}**", 1)
         n_ = 6 if len(p) > 6 else 7
         ls = [marked]
-        while any(len(x.replace("**", "")) > n_ for x in ls) and len(ls) < 3:
-            j = max(range(len(ls)), key=lambda i_: len(ls[i_].replace("**", "")))
-            ls[j:j + 1] = G.hook_lines(ls[j], n_)[:2] if len(G.hook_lines(ls[j], n_)) > 1 else [ls[j]]
-            if len(ls) == 1 or all(len(x.replace("**", "")) <= n_ for x in ls):
+        for _ in range(3):  # 最多拆 3 次；拆不动（例如带关键词又没有标点的长短语）就停，字号会按最长一行自动缩小
+            if len(ls) >= 3 or all(len(x.replace("**", "")) <= n_ for x in ls):
                 break
+            j = max(range(len(ls)), key=lambda i_: len(ls[i_].replace("**", "")))
+            parts = G.hook_lines(ls[j], n_)[:2]
+            if len(parts) < 2 and "**" in ls[j]:  # 带关键词又没有标点：在关键词前后断开（关键词本身不拆）
+                t = ls[j]
+                cuts = [m.start() for m in re.finditer(r"\*\*", t)][::2] + [m.end() for m in re.finditer(r"\*\*", t)][1::2]
+                cuts = [c for c in cuts if 0 < c < len(t)]
+                if cuts:
+                    mid = len(t) / 2
+                    c = min(cuts, key=lambda c_: abs(c_ - mid))
+                    parts = [t[:c], t[c:]]
+            if len(parts) < 2:
+                break
+            ls[j:j + 1] = [x for x in parts if x.replace("**", "")]
         ls = [x for x in ls if x.replace("**", "")]
         longest = max(len(x.replace("**", "")) for x in ls)
         h = "<br />".join(re.sub(r"[*][*](.+?)[*][*]", r"<em>\1</em>", G.E(x)) for x in ls)
@@ -288,7 +299,7 @@ def _kinetic(G, S, ctx, data, times, dur, spoken):
     popped = set()
     for k, (p, s, e, li, kw) in enumerate(pcs):
         h, hit, L = wrap(p, kw)
-        fs = max(96, min(200, int(840 / max(1, L))))  # 按最长一行定字号：短语越短字越大
+        fs = max(64, min(200, int(840 / max(1, L))))  # 按最长一行定字号：短语越短字越大，长的缩小到放得下
         if re.search(r"\d", p) and L <= 6:
             fs = min(220, int(fs * 1.15))
         fg, hi = colors_at(s)
