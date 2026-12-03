@@ -118,7 +118,7 @@ def _page(G, data, S, ctx, dur, times, css, body, js, extra_text=""):
     texts = (data["date"] + G.tts.display_text(data.get("intro", "")) + G.tts.display_text(data.get("outro", ""))
              + "".join(it["tag"] + it["title"] + G.tts.display_text(it["say"]) for it in data["items"])
              + G.tts.display_text(data.get("ask") or "") + "".join(G.ask_options(data)) + G.follow_text(S) + S["name"]
-             + "内容由AI生成关注我评论区打A或B告诉我答案是想一想" + "".join(ctx.chars) + extra_text)
+             + G.CUE_CHARS + "内容由AI生成关注我评论区打A或B告诉我答案是想一想" + "".join(ctx.chars) + extra_text)
     os.makedirs(f"{ctx.proj}/assets/fonts", exist_ok=True)
     G.subset_font("".join(sorted(set(texts))), f"{ctx.proj}/assets/fonts/zh.woff2")
     shutil.copy(G.GSAP, f"{ctx.proj}/assets/gsap.min.js")

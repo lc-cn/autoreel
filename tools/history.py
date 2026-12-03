@@ -6,6 +6,9 @@
     python3 tools/history.py list [--channel ID] [--days 90]     # 列出最近的记录（默认全部频道、90 天）
     python3 tools/history.py check 关键词1 关键词2 ...            # 在全部记录的标题、钩子、话题、各段标题里找这些词
     python3 tools/history.py add <工作目录> <频道> <日期>          # 由 make.py 推送成功后自动调用
+    python3 tools/history.py promise <频道> <日期>                # 前一期结尾预告过这一天讲什么（有就必须讲这个）
+
+下期预告记在 history/预告.jsonl：稿子写了 next（「明天讲：……」），推送成功后记成「下一天要讲 next」，第二天写稿前必须查、必须兑现。
 """
 import datetime
 import json
@@ -17,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("AUTOREEL_ROOT") or os.path.dirname(HERE))
 FILE = os.path.join(ROOT, "history", "发布记录.jsonl")
+PROMISE = os.path.join(ROOT, "history", "预告.jsonl")
 
 
 def load():
@@ -52,6 +56,7 @@ def entry(work, channel, date):
             "title": meta.get("title", ""), "topic": clean(s.get("topic")), "hook": clean(s.get("hook")),
             "items": [clean(it.get("title")) for it in s.get("items", [])],
             "quiz": (s.get("quiz") or {}).get("question", ""), "hook_type": s.get("hook_type", ""),
+            "follow_cue": bool(s.get("follow_cue")), "next": clean(s.get("next")),
             "seconds": _seconds(work), "branch": f"clip-{date}-{channel}"}
 
 
@@ -64,8 +69,32 @@ def _seconds(work):
 
 def add(work, channel, date):
     rows = [r for r in load() if not (r.get("date") == date and r.get("channel") == channel)]
-    rows.append(entry(work, channel, date))
+    e = entry(work, channel, date)
+    rows.append(e)
     save(rows)
+    if e.get("next"):  # 记下「下一天要讲什么」
+        nd = (datetime.date.fromisoformat(date) + datetime.timedelta(days=1)).isoformat()
+        ps = [p for p in _lines(PROMISE) if not (p.get("channel") == channel and p.get("date") == nd)]
+        ps.append({"channel": channel, "date": nd, "topic": e["next"], "from": date})
+        with open(PROMISE, "w", encoding="utf-8") as f:
+            for p in sorted(ps, key=lambda x: (x["date"], x["channel"])):
+                f.write(json.dumps(p, ensure_ascii=False) + "\n")
+
+
+def _lines(path):
+    if not os.path.exists(path):
+        return []
+    out = []
+    for line in open(path, encoding="utf-8"):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def promise(channel, date):
+    return next((p for p in _lines(PROMISE) if p.get("channel") == channel and p.get("date") == date), None)
 
 
 def commit_push():
@@ -74,10 +103,13 @@ def commit_push():
         return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True)
     rel = os.path.relpath(FILE, ROOT)
     g("add", rel)
+    if os.path.exists(PROMISE):
+        g("add", os.path.relpath(PROMISE, ROOT))
     if not g("diff", "--cached", "--quiet").returncode:
         return "发布记录没有变化"
     br = g("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    r = g("-c", "user.name=autoreel-bot", "-c", "user.email=autoreel-bot@users.noreply.github.com", "commit", "-q", "-m", "autoreel: 发布记录", "--", rel)
+    paths = [rel] + ([os.path.relpath(PROMISE, ROOT)] if os.path.exists(PROMISE) else [])
+    r = g("-c", "user.name=autoreel-bot", "-c", "user.email=autoreel-bot@users.noreply.github.com", "commit", "-q", "-m", "autoreel: 发布记录", "--", *paths)
     if r.returncode:
         return "发布记录提交失败：" + (r.stderr or r.stdout).strip()[:200]
     for _ in range(3):
@@ -98,6 +130,10 @@ def main():
         raise SystemExit(__doc__)
     if a[0] == "add":
         add(a[1], a[2], a[3]); print(commit_push()); return
+    if a[0] == "promise":
+        p = promise(a[1], a[2])
+        print(f"{a[2]} 的「{a[1]}」前一期预告过：{p['topic']}（{p['from']} 那期结尾说的）。这一期必须讲这个。" if p else f"{a[2]} 的「{a[1]}」没有预告，正常选题。")
+        return
     rows = load()
     if a[0] == "list":
         ch = a[a.index("--channel") + 1] if "--channel" in a else None

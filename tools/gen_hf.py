@@ -54,7 +54,13 @@ def series(data):
     return CHANNELS[key]
 
 
+NEXT = ""  # 下期预告（稿子的 next）：有就把结尾的「关注我，每天……」换成「关注我，明天讲：……」
+CUE_CHARS = "＋关注后面还有段每天一期不错过明天讲：·"
+
+
 def follow_text(S):
+    if NEXT:
+        return f"明天讲：{NEXT}"
     """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复。"""
     sl = S.get("slogan", "")
     return sl if sl.startswith("每天") else "每天" + sl
@@ -351,7 +357,7 @@ def build(data, times, dur, proj, spoken):
       tl.fromTo("#follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.2)"}}, {T(out_start + 0.5)});''')
 
     progress = "".join(f'<div class="pgs c{i}"><div class="pgf" id="pg{i}"></div></div>' for i in range(n))
-    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + "内容由AI生成热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + "".join(ctx.chars) + "单位："
+    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + "".join(ctx.chars) + "单位："
     os.makedirs(f"{proj}/assets/fonts", exist_ok=True)
     subset_font("".join(sorted(set(all_text))), f"{proj}/assets/fonts/zh.woff2")
     shutil.copy(GSAP, f"{proj}/assets/gsap.min.js")
@@ -497,6 +503,8 @@ def main():
     S = series(data)
     target = float(S.get("max_seconds", 90)) + 10  # 正常语速读完即可；超出上限时由写稿环节删短
     # 开场：有钩子句就直接念钩子（频道名和日期只在画面顶部显示），没有才用频道的开场白模板
+    global NEXT
+    NEXT = tts.display_text(str(data.get("next") or "")).strip().rstrip("。.！!")[:16]
     fmt = FM.pick(data, S)
     if fmt == "quiz":  # 答题挑战：开场念题目和选项，念完留 3 秒给观众想
         data["intro"] = FM.quiz_intro(sys.modules[__name__], data)
@@ -534,6 +542,11 @@ def main():
     os.makedirs(f"{proj}/assets", exist_ok=True)
     sf.write(f"{proj}/assets/voice.wav", audio, sr)
     build(data, times, dur, proj, lines)
+    if data.get("follow_cue") and len(data["items"]) >= 2:  # 中段关注提示（对照实验，见 cues.py）
+        import cues
+        at = max(1.0, times[2][0] - 0.2)
+        cues.inject(proj, at, cues.text_for(len(data["items"]), 1, SC.numbering(S)), FM.pick(data, S))
+        print(f"中段关注提示：{at:.1f} 秒")
     # 混音：背景音乐（人声出现时自动压低）+ 转场和关键词音效
     try:
         import mix as MX

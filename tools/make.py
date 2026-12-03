@@ -123,6 +123,15 @@ def main():
     D = a.date or date_of(data)
     early = []
     S.setdefault("id", a.channel)
+    if "follow_cue" not in data:  # 中段关注提示：对照实验，一半作品加（见 tools/cues.py）
+        import cues
+        data["follow_cue"] = cues.decide(a.channel, D)
+    pr = history.promise(a.channel, D)
+    if pr and pr["topic"] not in json.dumps(data, ensure_ascii=False):
+        res_warn = f"前一期预告过这一期讲「{pr['topic']}」，稿子里没找到这个词：预告必须兑现（topic / hook / headline 里写上它）"
+        early_warn = [res_warn]
+    else:
+        early_warn = []
     if not data.get("format"):  # 没写形式就按轮换表来（见 tools/rotation.py）
         data["format"] = rotation.format_for(S, D)
     if data["format"] == "quiz":
@@ -163,7 +172,8 @@ def main():
         res["warnings"] = prev.get("warnings", [])
         a.push = True
         push_and_notify(a, res, W, D, out, finish)
-    if early:
+    res["problems"] += early_warn  # 预告没兑现：退回改稿
+    if early or early_warn:
         res["problems"] += early
         finish(2)
     if not str(data.get("ask", "")).strip():

@@ -101,7 +101,8 @@ def load(today):
             except Exception:
                 pass
         rows.append({"hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
-                     "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注", "seconds": h.get("seconds"), "m": met})
+                     "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注",
+                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "m": met})
     return rows
 
 
@@ -208,6 +209,11 @@ def main():
         cg = [(NAMES.get(f, f), agg([r for r in recent if r["channel"] == c and r["format"] == f])) for f in sorted({r["format"] for r in recent if r["channel"] == c})]
         if cg:
             md.append(f"\n**{name[c]}**\n\n" + table("形式", cg) + "\n" + compare(cg) + "\n")
+    md.append("\n## 关注引导（最近 28 天，看关注率）\n")
+    cg2 = [(f"中段关注提示：{k}", agg([r for r in recent if r["cue"] == k])) for k in ("有", "没有")]
+    md.append(table("中段提示", [x for x in cg2 if x[1]["n"]]) + "\n")
+    ng = [(f"结尾「明天讲」预告：{k}", agg([r for r in recent if r["next"] == k and r["cue"] is not None])) for k in ("有", "没有")]
+    md.append(table("下期预告", [x for x in ng if x[1]["n"]]) + "\n（只算 12-04 以后的作品；关注率差异小于 0.2 个百分点多半是偶然）\n")
     md.append("\n## 钩子类型（最近 28 天）\n")
     hg = [(h, agg([r for r in recent if r["hook_type"] == h])) for h in sorted({r["hook_type"] for r in recent})]
     md.append(table("钩子类型", hg) + "\n" + compare([x for x in hg if x[0] != "未标注"]) + "\n")
