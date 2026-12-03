@@ -135,11 +135,13 @@ const EXACT = {
   shares: ["share_count", "forward_count", "share_cnt"],
   favorites: ["collect_count", "favorite_count", "collect_cnt"],
   follows: ["new_fans_count", "fans_increase", "follow_count"],
+  like_rate: ["like_rate", "digg_rate"],
+  follow_rate: ["subscribe_rate", "follow_rate"],
 };
 const FUZZY = [["bounce2s", /bounce.*2s|2s.*bounce/i], ["completion5s", /(complet|finish).*5s|5s.*(complet|finish)/i], ["completion", /^(complet|finish)(?!.*(5s|2s|3s|_\d+s))/i],
   ["avg_watch", /^(avg|average).*(dur|time)/i], ["plays", /^(play|view)_?(count|cnt|num)$/i], ["likes", /^(digg|like)/i], ["comments", /^comment/i],
   ["shares", /^(share|forward)/i], ["favorites", /^(collect|favou?rite)/i]];
-export const RATE_KEYS = ["bounce2s", "completion5s", "completion"];
+export const RATE_KEYS = ["bounce2s", "completion5s", "completion", "like_rate", "follow_rate"];
 export function metricsFromRaw(raw) {
   const keys = Object.keys(raw || {}).filter((k) => !/_per_client\./.test(k));
   const last = (k) => k.split(".").pop();
@@ -150,7 +152,7 @@ export function metricsFromRaw(raw) {
   }
   for (const [m, re] of FUZZY) {
     if (m in out) continue;
-    const k = keys.find((x) => re.test(last(x)) && !/rank|percentile|ratio_of/i.test(x));
+    const k = keys.find((x) => re.test(last(x)) && !/rank|percentile|ratio_of/i.test(x) && (RATE_KEYS.includes(m) || !/_rate$/.test(last(x)))); // 「点赞率」不能当成「点赞数」
     if (k != null) out[m] = raw[k];
   }
   for (const m of RATE_KEYS) if (typeof out[m] === "number" && out[m] <= 1) out[m] = Math.round(out[m] * 10000) / 100;

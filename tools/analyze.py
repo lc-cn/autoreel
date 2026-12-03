@@ -25,12 +25,13 @@ ROOT = os.path.abspath(os.environ.get("AUTOREEL_ROOT") or os.path.dirname(HERE))
 H = os.path.join(ROOT, "history")
 MIN_N, GAP, SETTLE_DAYS = 3, 5.0, 2
 NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片"}
-M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("avg_watch", "平均播放时长（秒）"), ("comments", "评论")]
+M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("avg_watch", "平均播放时长（秒）"), ("like_rate", "点赞率"), ("follow_rate", "关注率"), ("comments", "评论")]
 
 # 与插件 shared.js 的 metricsFromRaw 相同：先确切字段名，比例换成百分数
 EXACT = {"plays": ["play_count", "play_cnt", "vv"], "bounce2s": ["bounce_rate_2s", "bounce_2s_rate"], "completion5s": ["completion_rate_5s", "finish_rate_5s"],
          "completion": ["completion_rate", "finish_rate"], "avg_watch": ["average_play_duration", "avg_play_duration"],
-         "likes": ["digg_count", "like_count"], "comments": ["comment_count"], "shares": ["share_count"]}
+         "likes": ["digg_count", "like_count"], "comments": ["comment_count"], "shares": ["share_count"],
+         "like_rate": ["like_rate", "digg_rate"], "follow_rate": ["subscribe_rate", "follow_rate"]}
 
 
 def from_raw(raw):
@@ -40,7 +41,7 @@ def from_raw(raw):
         k = next((x for x in keys if x.split(".")[-1] in names), None)
         if k is not None:
             out[m] = raw[k]
-    for m in ("bounce2s", "completion5s", "completion"):
+    for m in ("bounce2s", "completion5s", "completion", "like_rate", "follow_rate"):
         if isinstance(out.get(m), (int, float)) and out[m] <= 1:
             out[m] = round(out[m] * 100, 2)
     return out
@@ -124,6 +125,8 @@ def agg(rs):
 def fmt(k, v):
     if v is None:
         return "—"
+    if k in ("like_rate", "follow_rate"):
+        return f"{v:.2f}%"
     if k in ("bounce2s", "completion5s", "score"):
         return f"{v:.1f}%" if k != "score" else f"{v:+.1f}"
     if k == "avg_watch":
