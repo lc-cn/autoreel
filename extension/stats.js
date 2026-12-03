@@ -11,10 +11,12 @@ const METRICS = [
   { k: "completion5s", name: "5秒完播率", fmt: (v) => v.toFixed(1) + "%", better: "高", pct: true },
   { k: "completion", name: "完播率", fmt: (v) => v.toFixed(1) + "%", better: "高", pct: true },
   { k: "avg_watch", name: "平均播放时长", fmt: (v) => (v >= 60 ? `${Math.floor(v / 60)}分${Math.round(v % 60)}秒` : `${Math.round(v)}秒`), better: "高" },
+  { k: "like_rate", name: "点赞率", fmt: (v) => v.toFixed(2) + "%", better: "高", pct: true },
+  { k: "follow_rate", name: "关注率", fmt: (v) => v.toFixed(2) + "%", better: "高", pct: true },
   { k: "comments", name: "评论", fmt: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)), better: "高" },
 ];
 const RANGES = [["14", "近 14 天"], ["30", "近 30 天"], ["all", "全部"]];
-const FORMAT_NAME = { classic: "经典版", immersive: "实拍沉浸", kinetic: "大字快剪", quiz: "答题挑战" };
+const FORMAT_NAME = { classic: "经典版", immersive: "实拍沉浸", kinetic: "大字快剪", quiz: "答题挑战", soft: "柔光卡片" };
 // 频道颜色固定（按频道，不按排名）；参考配色已通过色盲区分校验，浅色底对比度不足的由图例、线尾标注和表格补足
 const ORDER = ["kuaibao", "jiangtou", "lengzhishi", "chengyu", "lishi", "dushu", "haowu"];
 const LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"];
@@ -41,7 +43,7 @@ async function pull() {
         const m = String(r.title).match(/(\d{1,2})月(\d{1,2})日/);
         if (m) date = `${year}-${String(m[1]).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}`;
       }
-      const name = (String(r.title).match(/^(.+?)\d{1,2}月\d{1,2}日/) || [])[1] || hx.channel || "其他";
+      const name = (String(r.title).match(/^(.+?)(?:\s*第\d+期|\d{1,2}月\d{1,2}日)/) || [])[1] || hx.channel || "其他"; // 「一分钟冷知识 第12期｜」或「热点快报11月22日｜」
       // 有原始数字时按最新的对应规则重新计算（旧版插件的对应有误，不用重新采集）；原始数据里没有的指标保留记录里的
       const metrics = { ...(r.metrics || {}) };
       if (r.raw) Object.assign(metrics, metricsFromRaw(r.raw));
@@ -90,7 +92,7 @@ function drawChart(data, chans, M, nameOf) {
   const span = Math.max(1, (d1 - d0) / 864e5);
   const x = (d) => L + ((new Date(d) - d0) / 864e5 / span) * (W - L - R);
   const vmax = Math.max(...data.map((r) => r.metrics[M.k]));
-  const top = M.pct ? Math.min(100, Math.ceil(vmax / 10) * 10 || 10) : niceMax(vmax);
+  const top = M.pct && vmax >= 10 ? Math.min(100, Math.ceil(vmax / 10) * 10) : niceMax(vmax); // 点赞率、关注率这类不到 1% 的，按实际大小定刻度
   const y = (v) => T + (1 - v / top) * (H - T - B);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top);
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="各频道${esc(M.name)}趋势">`;
@@ -181,6 +183,26 @@ function showLast(r) {
   if (!r) return ($("statsLast").textContent = "还没有采集过");
   $("statsLast").textContent = r.error ? `上次 ${r.time || ""}：${r.error}` : `上次 ${r.time}：${r.n ? `读到 ${r.n} 期（${r.source}）` : "没读到数据，诊断信息已写进仓库"}`;
 }
+
+// ───── 发布后自动评论 ─────
+async function initComment() {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  $("commentOn").checked = !!settings.autoComment;
+  $("commentOn").onchange = async (e) => {
+    const { settings: cur = {} } = await chrome.storage.local.get("settings");
+    cur.autoComment = e.target.checked;
+    await chrome.storage.local.set({ settings: cur });
+  };
+  $("commentNow").onclick = async () => {
+    if (!confirm("会以你的抖音账号，在最近发布成功的一期作品下发一条评论（本期结尾的互动问题）。确定吗？")) return;
+    $("commentNow").disabled = true;
+    $("commentLast").textContent = "正在发…（约半分钟，会打开一个抖音窗口）";
+    const r = await chrome.runtime.sendMessage({ type: "commentNow" }).catch((e) => ({ error: String(e) }));
+    $("commentNow").disabled = false;
+    $("commentLast").textContent = !r ? "没有结果" : r.error ? r.error : r.ok ? (r.already ? "这期已经评论过了" : "已发出，记得去 App 里置顶") : `没发成：${r.reason}`;
+  };
+}
+initComment();
 
 window.addEventListener("hashchange", () => { if (location.hash === "#stats" && !loaded) pull(); });
 if (location.hash === "#stats") pull();

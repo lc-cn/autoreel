@@ -106,8 +106,15 @@ def sec_per_char(speed=1.0, pause_ratio=0.12):
 
 
 # ───────── 开场和结尾口播（gen_hf 真正念的就是这些） ─────────
-def follow_text(S):
-    """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复。"""
+def next_text(data):
+    """稿子的 next（下期预告），去掉句末标点，最多 16 字。"""
+    return display(str(data.get("next") or "")).strip().rstrip("。.！!")[:16]
+
+
+def follow_text(S, nxt=""):
+    """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复；有下期预告时换成「明天讲：……」。"""
+    if nxt:
+        return f"明天讲：{nxt}"
     sl = S.get("slogan", "")
     return sl if sl.startswith("每天") else "每天" + sl
 
@@ -155,7 +162,7 @@ def outro_text(data, S):
         opts = [str(x).strip() for x in (data.get("ask_options") or [])][:2]
         pick = f"{opts[0]}的打A，{opts[1]}的打B。" if len(opts) == 2 else "评论区告诉我。"
         disc = _sentence(S.get("disclaimer")) if S.get("disclaimer_say") else ""
-        return f"{ask}{'' if ask[-1:] in '？?。！!' else '。'}{pick}{disc}关注我，{follow_text(S)}。"
+        return f"{ask}{'' if ask[-1:] in '？?。！!' else '。'}{pick}{disc}关注我，{follow_text(S, next_text(data))}。"
     out = S.get("outro", "")
     if S.get("disclaimer_say") and S.get("disclaimer") and display(S["disclaimer"]) not in display(out):
         out = _sentence(S["disclaimer"]) + out
