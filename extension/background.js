@@ -147,7 +147,7 @@ async function cleanup(today) {
     const heads = await (await gh("git/matching-refs/heads/clip-")).json();
     for (const h of heads) {
       const name = h.ref.replace(/^refs\/heads\//, "");
-      const m = name.match(/^clip-(\d{4}-\d{2}-\d{2})-[a-z0-9_]+$/);
+      const m = name.match(/^clip-(\d{4}-\d{2}-\d{2})-[a-z0-9_]+(?:-\d{4})?$/);
       if (!m || m[1] >= cutoff) continue;
       try {
         await gh(`git/refs/heads/${name}`, { method: "DELETE" });
@@ -809,7 +809,9 @@ async function getChannels(force = false) {
         // 测试发布时间：填了 publish_alt 就按天轮换（双日用 publish，单日用 publish_alt），复盘时比较时段
         const ord = Math.floor(Date.parse(beijing().date + "T00:00:00Z") / 864e5);
         const at = sc.publish_alt && ord % 2 === 1 ? sc.publish_alt : (sc.publish || "00:00");
-        list.push({ key: id, name: ch.name || id, notBefore: at, to: Array.isArray(ch.publish_to) ? ch.publish_to : null });
+        // 速递模式（schedule.mode = live）：一天多条，分支 clip-日期-频道-时分，收到就发；守住每天上限、间隔和夜间不发
+        const live = sc.mode === "live" ? { max: sc.max_per_day || 4, gap: sc.min_gap_minutes || 120, quietEnd: sc.quiet_until || "07:00" } : null;
+        list.push({ key: id, name: ch.name || id, notBefore: live ? "24:00" : at, live, to: Array.isArray(ch.publish_to) ? ch.publish_to : null });
       } catch (e) {
         await log(`读取频道 ${id} 失败：${e.message}`);
       }
@@ -881,6 +883,33 @@ async function alreadyPublished(doc, A, p) {
   return p === "douyin" && doc.status === "published" && !Object.keys(pl).some((k) => k !== "douyin");
 }
 
+// 速递频道这一次检查要发的分支：已发过一部分平台的继续补发；新的每次最多一条，守住上限、间隔、夜间不发
+async function liveJobs(slot0, today, hm, state, manual = false, refsOverride = null) {
+  if (hm < slot0.live.quietEnd) return [];
+  const base = channelTag(today, slot0.key);
+  let refs = refsOverride;
+  if (!refs) {
+    try { refs = await (await gh(`git/matching-refs/heads/${base}`)).json(); } catch (_) { refs = []; }
+  }
+  const liveTags = refs.map((r) => r.ref.replace("refs/heads/", "")).filter((n) => n === base || /^-\d{4}$/.test(n.slice(base.length))).sort();
+  const day = state[today] || {};
+  const mine = Object.entries(day).filter(([k]) => k.startsWith(slot0.key + "@"));
+  const count = mine.filter(([, v]) => Object.values(v || {}).some((x) => x && x.published)).length;
+  const lastAt = Math.max(0, ...mine.flatMap(([, v]) => Object.values(v || {}).map((x) => (x && x.published && x.at) || 0)));
+  const out = [];
+  for (const tag of liveTags) {
+    const key = `${slot0.key}@${tag.slice(base.length + 1) || "0"}`;
+    const fresh = !Object.values(day[key] || {}).some((x) => x && x.published);
+    if (fresh) {
+      if (count >= slot0.live.max) { if (manual) await log(`「${slot0.name}」今天已发 ${count} 条，到上限了，${tag} 不再发`); continue; }
+      if (lastAt && Date.now() - lastAt < slot0.live.gap * 60000) { if (manual) await log(`「${slot0.name}」离上一条不到 ${slot0.live.gap} 分钟，${tag} 稍后再发`); break; }
+    }
+    out.push({ slot: { ...slot0, key }, tag });
+    if (fresh) break;
+  }
+  return out;
+}
+
 // ───────── 调度 ─────────
 async function tick({ manual = false } = {}) {
   const s = await getSettings();
@@ -898,9 +927,16 @@ async function tick({ manual = false } = {}) {
     const tags = [];
     const SLOTS = await getChannels(manual);
     if (!SLOTS.length && manual) await log("仓库的 autoreel.config.json 里没有启用任何频道");
-    for (const slot of SLOTS) {
-      if (hm < (s.times[slot.key] || slot.notBefore)) continue;
-      const tag = channelTag(today, slot.key);
+    const jobs = [];
+    for (const slot0 of SLOTS) {
+      if (!slot0.live) {
+        if (hm < (s.times[slot0.key] || slot0.notBefore)) continue;
+        jobs.push({ slot: slot0, tag: channelTag(today, slot0.key) });
+        continue;
+      }
+      jobs.push(...(await liveJobs(slot0, today, hm, state, manual)));
+    }
+    for (const { slot, tag } of jobs) {
       tags.push(tag);
       const acc = {};
       for (const p of ORDER) acc[p] = s.platforms[p] ? await accountFor(p, s) : null;
@@ -1384,4 +1420,4 @@ chrome.alarms.onAlarm.addListener((a) => {
 });
 
 // 供自动化测试调用（不影响正常使用）
-self.__kb = { maybeComment, commentOnPage, collectStats, rowsFromTable, rowsFromJson, parseNum, metricsFromRaw, tick, publishOne, keepAlive, fetchPackage, recordResult, beijing, idbPut, newChannel, startLogin, accountFor, targets, detectIdentity, checkIdentity, getChannels, alreadyPublished };
+self.__kb = { liveJobs, maybeComment, commentOnPage, collectStats, rowsFromTable, rowsFromJson, parseNum, metricsFromRaw, tick, publishOne, keepAlive, fetchPackage, recordResult, beijing, idbPut, newChannel, startLogin, accountFor, targets, detectIdentity, checkIdentity, getChannels, alreadyPublished };

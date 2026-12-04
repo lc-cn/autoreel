@@ -37,7 +37,7 @@ async function pull() {
     }));
     try { (JSON.parse((await readText("autoreel.config.json", H.head)).text).accounts || []).forEach((a) => (acctName[a.id] = `${PLAT[a.platform] || a.platform}·${a.name}`)); } catch {}
     const since = bjDate(new Date(Date.now() - 7 * 86400000));
-    rows = (await clipBranches()).filter((b) => b.date >= since).sort((a, b) => (b.date + b.channel).localeCompare(a.date + a.channel));
+    rows = (await clipBranches()).filter((b) => b.date >= since).sort((a, b) => (b.date + b.channel + (b.slot || "")).localeCompare(a.date + a.channel + (a.slot || "")));
     renderList();
     await pool(rows, 6, async (r) => {
       const [meta, st] = await Promise.all([readText("meta.json", r.name), readText("status.json", r.name)]);
@@ -74,7 +74,7 @@ function renderRow(r) {
   const plats = st && st.platforms && Object.keys(st.platforms).length > 1 || (st && st.platforms && !st.platforms.douyin)
     ? Object.entries(st.platforms).map(([k, v]) => `${acctName[k] || PLAT[k] || k}${v.nickname ? `（${v.nickname}）` : ""}：${W[v.status] || v.status}`).join(" · ") : "";
   el.innerHTML = `
-    <div class="wk-m"><span class="pill plain brand">${esc(names[r.channel] || r.channel)}</span>
+    <div class="wk-m"><span class="pill plain brand">${esc(names[r.channel] || r.channel)}${r.slot ? ` · ${esc(r.slot.slice(0, 2))}:${esc(r.slot.slice(2))}` : ""}</span>
       <b>${esc((r.meta && r.meta.title) || (r.meta ? "（没有标题）" : "读取中…"))}</b>${statusPill(st)}
       ${plats ? `<span class="muted">${esc(plats)}</span>` : ""}
       ${st && st.status === "failed" && (st.help || st.detail) ? `<div class="err">${esc(st.help || st.detail)}</div>` : ""}</div>

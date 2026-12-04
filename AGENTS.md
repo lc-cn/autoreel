@@ -30,6 +30,10 @@
 - HyperFrames 的遥测保持关闭（`HYPERFRAMES_NO_TELEMETRY=1`），不要运行 `hyperframes events/auth/feedback/publish/share`。
 - 日期一律按北京时间（`TZ=Asia/Shanghai date +%F`）。
 
+## 速递频道（schedule.mode 为 live）
+
+没有固定发布时间，一天 0 到多条，分支是 `clip-<日期>-<频道>-<时分>`。检查发布状态时：没有分支说明那一轮没有够格的热点，**不算故障，不要补做**；只检查已推送的分支有没有发出去。
+
 ## 目录速查
 
 - `autoreel.config.json`：全局配置（启用的频道、配音、可信来源、通知）

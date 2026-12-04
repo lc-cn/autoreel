@@ -82,12 +82,12 @@ def push_and_notify(a, res, W, D, out, finish):
     if a.push:
         print("④ 推送……", flush=True)
         r = sh(["bash", os.path.join(HERE, "push_clip.sh"), a.channel, D, out, os.path.join(W, "发布信息.json"),
-                os.path.join(W, "抖音文案.txt")], cwd=ROOT)
-        res["branch"] = f"clip-{D}-{a.channel}"
+                os.path.join(W, "抖音文案.txt")] + ([a.slot] if a.slot else []), cwd=ROOT)
+        res["branch"] = f"clip-{D}-{a.channel}" + (f"-{a.slot}" if a.slot else "")
         res["pushed"] = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "已推送"
         print("   " + res["pushed"])
         try:  # 记进发布记录（默认分支 history/发布记录.jsonl），以后选题先查它，避免重复
-            history.add(W, a.channel, D)
+            history.add(W, a.channel, D, a.slot or "")
             res["history"] = history.commit_push()
         except Exception as e:  # 记录失败不影响已经推送的片子
             res["history"] = f"发布记录没写上：{e}"
@@ -108,6 +108,7 @@ def main():
     ap.add_argument("--date", help="这一期的日期 YYYY-MM-DD，默认取稿子里的 date")
     ap.add_argument("--work", help="工作目录，默认 /tmp/autoreel-work/<频道>-<日期>")
     ap.add_argument("--push", action="store_true", help="成功后推送到 clip-<日期>-<频道> 分支")
+    ap.add_argument("--slot", help="速递频道一天多条时用：这一条的时分 HHMM（北京时间），推送到 clip-<日期>-<频道>-<HHMM>")
     ap.add_argument("--push-only", action="store_true", help="不重新出片，把工作目录里上一次成功的成片推送出去（看过检查帧之后用）")
     ap.add_argument("--notify", action="store_true", help="按 autoreel.config.json 的 notify 发 webhook 通知")
     a = ap.parse_args()
@@ -140,7 +141,7 @@ def main():
             early.append("这一期是答题挑战（format: quiz），需要写 quiz：{\"question\": 题目, \"options\": [3 个选项], \"answer\": 正确选项序号}，写法见 python3 tools/rotation.py " + a.channel)
     if not str(data.get("hook", "")).strip() and data["format"] != "quiz":
         early.append("缺少 hook（钩子句）：开场第一句要直接抛出最抓人的内容，观众 2 秒内就决定划不划走，写法见 autoreel 技能")
-    W = a.work or f"/tmp/autoreel-work/{a.channel}-{D}"
+    W = a.work or f"/tmp/autoreel-work/{a.channel}-{D}" + (f"-{a.slot}" if a.slot else "")
     os.makedirs(W, exist_ok=True)
     json.dump(data, open(os.path.join(W, "script.json"), "w"), ensure_ascii=False, indent=1)
     res = {"channel": a.channel, "name": S.get("name", a.channel), "date": D, "work": W, "problems": [], "warnings": [], "format": data.get("format")}

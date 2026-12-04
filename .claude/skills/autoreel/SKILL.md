@@ -29,6 +29,22 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 8. **前一期预告过吗（必须做）**：运行 `python3 $REPO/tools/history.py promise <id> <日期>`。如果前一期结尾说过「明天讲：××」，这一期**必须讲它**，并把它写进 topic、hook 或 headline（`make.py` 会检查，没兑现会退回）。
 9. **这一期用哪种视频形式**：运行 `python3 $REPO/tools/rotation.py <id> <日期>`，按它输出的形式在 script.json 里写 `"format"`，并照它的「写法要点」写稿（形式说明见下面「视频形式」）。频道按日期轮换形式，是为了按「赛道 × 形式」比较数据，**不要自己换**；补做、重做也用那一天的形式。
 
+## 速递模式（channel.json 的 schedule.mode 为 live 的频道）
+
+这类频道不是每天固定时间做一期，而是定时任务每隔一段时间跑一轮：**有值得发的热点就做一条、马上推送；没有就什么都不做**。插件收到就发，同时守住每天上限（`max_per_day`）、两条之间的间隔（`min_gap_minutes`）和夜里不发（`quiet_until` 之前）。
+
+每一轮按顺序：
+1. **先看要不要做**：北京时间现在早于 `quiet_until` 或晚于 22:30 → 结束。用 `python3 $REPO/tools/history.py list --channel <id> --days 1` 看今天已经做了几条、最后一条是几点（发布记录的 `slot`）：已到 `max_per_day` → 结束；离最后一条不到 `min_gap_minutes` → 结束。结束时只回复一句原因，不推送。
+2. **找候选**：`python3 $REPO/tools/trends.py` 看热榜，再用第 0 步第 7 条的方法查发布记录（今天各频道做过的、这个频道 90 天内做过的都不选，有重大新进展的除外）。
+3. **够不够格**（四条都满足才做）：
+   - **新**：今天刚出现，或者今天有新进展；
+   - **有关**：和观众的钱包、生活、安全有关，或者是全国关注的大事；
+   - **能核实**：至少 2 家 `trusted_sources` 或官方原始发布能对上，数字、时间、人名都能在原文里找到；只在热搜、营销号里出现的不算；
+   - **能碰**：不是敏感政治议题、未经证实的传闻、灾难伤亡细节、明星八卦。
+   一个都不够格 → 回复「这一轮没有值得发的热点」并结束，不要降低标准硬凑。
+4. **写稿**：一条只讲一件事，按 brief 写；视频形式照 `rotation.py`。
+5. **出片和推送**：`时分=$(TZ=Asia/Shanghai date +%H%M)`，用 `python3 $REPO/tools/make.py <id> $W/script.json --date <今天> --slot $时分 --work $W`（`W=/tmp/autoreel-work/<id>-<今天>-$时分`），看过检查帧后再加 `--push-only --notify` 推送（同样带 `--slot`）。分支是 `clip-<日期>-<id>-<时分>`。
+
 ## 视频形式
 
 同一份稿子可以用不同的画面和节奏呈现，`format` 决定用哪种（`rotation.py` 会告诉你这一期用哪种）：
