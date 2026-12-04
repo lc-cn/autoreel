@@ -2,6 +2,7 @@
 
 channel.json 里写 "formats": ["classic", "immersive", "kinetic", "quiz"]（可选形式，见 tools/formats.py）。
 同一个频道按天依次轮换；不同频道按频道 id 错开，同一天各频道尽量用不同形式（避免当天热点或流量波动混进对比）。
+速递频道（schedule.mode 为 live，一天多条）按条轮换：按发布记录里这个频道已经发过几条，下一条换下一种形式，同一天的几条形式各不相同。
 稿子里自己写了 "format" 的，以稿子为准（例如补做、重做某一期）。
 
     python3 tools/rotation.py <频道id> [YYYY-MM-DD]   # 打印这一期该用的形式和写法要点
@@ -10,6 +11,8 @@ import datetime
 import json
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -46,18 +49,34 @@ def weights_of(S):
     return fs, [x / tot for x in p]
 
 
-def format_for(S, date):
-    """date：datetime.date 或 YYYY-MM-DD。
-    没有权重时按天依次轮换（不同频道错开）；有权重时按权重抽，但同一天同一频道的结果固定（可复现，补做也一样）。"""
+def is_live(S):
+    return (S.get("schedule") or {}).get("mode") == "live"
+
+
+def item_index(S):
+    """速递频道：发布记录里这个频道已经有几条（= 下一条是第几条，从 0 开始）。"""
+    import history
+    ch = S.get("id", "")
+    return sum(1 for r in history.load() if r.get("channel") == ch)
+
+
+def format_for(S, date, n=None):
+    """date：datetime.date 或 YYYY-MM-DD；n：速递频道的条目序号（不给就从发布记录算）。
+    没有权重时依次轮换（普通频道按天，速递频道按条；不同频道错开）；有权重时按权重抽，结果固定可复现。"""
     if isinstance(date, str):
         date = datetime.date.fromisoformat(date)
     fs = formats_of(S)
+    live = is_live(S)
+    if live and n is None:
+        n = item_index(S)
+    step = n if live else date.toordinal()
     if not S.get("format_weights"):
         off = sum(str(S.get("id", "")).encode()) % len(fs)
-        return fs[(date.toordinal() + off) % len(fs)]
+        return fs[(step + off) % len(fs)]
     import hashlib
     fs, p = weights_of(S)
-    u = int(hashlib.md5(f"{S.get('id', '')}|{date.isoformat()}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    key = f"{S.get('id', '')}|#{n}" if live else f"{S.get('id', '')}|{date.isoformat()}"
+    u = int(hashlib.md5(key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
     acc = 0.0
     for f, x in zip(fs, p):
         acc += x
@@ -74,6 +93,8 @@ def main():
     S = json.load(open(os.path.join(ROOT, "channels", ch, "channel.json"), encoding="utf-8"))
     S.setdefault("id", ch)
     f = format_for(S, date)
+    if is_live(S):
+        print(f"（速递频道按条轮换：这是第 {item_index(S) + 1} 条）")
     print(f"{ch} {date}：{f}（{NAMES[f]}）。在 script.json 里写 \"format\": \"{f}\"。")
     print("写法要点：" + HINTS[f])
     fs, p = weights_of(S)
