@@ -107,15 +107,15 @@ def check(cid):
                 errs.append(f"{k} 里有不支持的占位符：{', '.join(bad)}（可用：{', '.join(sorted(PLACEHOLDERS))}）")
     if c.get("hook") == "topic" and isinstance(c.get("intro"), str) and "{topic_say}" not in c["intro"]:
         warns.append("hook 为 topic 的频道，intro 里通常要念出 {topic_say}")
-    for k, lo, hi in (("items", 1, 8), ("say_chars", 20, 120), ("say_total", 60, 600)):
+    for k, lo, hi in (("items", 1, 10), ("say_chars", 20, 200), ("say_total", 60, 2000)):
         if k == "say_total" and k not in c:
             continue
         v = c.get(k)
         if not (isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) for x in v) and lo <= v[0] <= v[1] <= hi):
             errs.append(f"{k} 应为 [最小, 最大]，范围 {lo}–{hi}")
     ms = c.get("max_seconds")
-    if not (isinstance(ms, (int, float)) and 20 <= ms <= 180):
-        errs.append("max_seconds 应在 20–180 之间")
+    if not (isinstance(ms, (int, float)) and 20 <= ms <= 600):
+        errs.append("max_seconds 应在 20–600 之间（长视频最多 10 分钟）")
     elif isinstance(c.get("items"), list) and isinstance(c.get("say_chars"), list) and len(c["items"]) == 2 and len(c["say_chars"]) == 2:
         chars = c["items"][1] * c["say_chars"][1]
         if isinstance(c.get("say_total"), list) and len(c["say_total"]) == 2:

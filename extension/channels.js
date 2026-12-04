@@ -42,7 +42,7 @@ const FIELDS = [
   { k: "say_chars", label: "每段口播字数（最少–最多）", type: "range" },
   { k: "say_total", label: "整期口播总字数（最少–最多）", type: "range" },
   { k: "numbering", label: "分段序号", type: "numbering", help: "分点讲解用「念出来」；讲故事、一气呵成的用「不要序号」" },
-  { k: "max_seconds", label: "时长上限（秒）", type: "number", min: 20, max: 180, help: "超过就要求 AI 删稿；语速是固定的" },
+  { k: "max_seconds", label: "时长上限（秒）", type: "number", min: 20, max: 600, help: "超过就要求 AI 删稿；语速是固定的。长视频可以到 600 秒" },
   { sec: "画面文字" },
   { k: "hook", label: "开场形式", type: "hook", help: "开场画面的大字显示什么" },
   { k: "hook_unit", label: "开场单位", type: "text", help: "开场形式为「今日 N 条」时用，例如「条热点」「个知识点」" },
