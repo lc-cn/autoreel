@@ -110,7 +110,7 @@ def check(cid):
                 errs.append(f"{k} 里有不支持的占位符：{', '.join(bad)}（可用：{', '.join(sorted(PLACEHOLDERS))}）")
     if c.get("hook") == "topic" and isinstance(c.get("intro"), str) and "{topic_say}" not in c["intro"]:
         warns.append("hook 为 topic 的频道，intro 里通常要念出 {topic_say}")
-    for k, lo, hi in (("items", 1, 8), ("say_chars", 20, 120), ("say_total", 60, 600)):
+    for k, lo, hi in (("items", 1, 10), ("say_chars", 20, 200), ("say_total", 60, 2000)):
         if k == "say_total" and k not in c:
             continue
         v = c.get(k)
@@ -118,11 +118,11 @@ def check(cid):
             errs.append(f"{k} 应为 [最小, 最大]，范围 {lo}–{hi}")
     ms = c.get("max_seconds")
     mn = c.get("min_seconds")
-    if not (isinstance(ms, (int, float)) and 20 <= ms <= 180):
-        errs.append("max_seconds 应在 20–180 之间")
+    if not (isinstance(ms, (int, float)) and 20 <= ms <= 600):
+        errs.append("max_seconds 应在 20–600 之间（长视频最多 10 分钟）")
         ms = None
-    if mn is not None and not (isinstance(mn, (int, float)) and 10 <= mn <= 180):
-        errs.append("min_seconds（可选）是成片最短秒数，应在 10–180 之间")
+    if mn is not None and not (isinstance(mn, (int, float)) and 10 <= mn <= 600):
+        errs.append("min_seconds（可选）是成片最短秒数，应在 10–600 之间")
         mn = None
     if mn is not None and ms is not None and mn > ms:
         errs.append(f"min_seconds={mn} 大于 max_seconds={ms}")

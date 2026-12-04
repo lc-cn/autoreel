@@ -143,8 +143,8 @@ export async function clipBranches() {
   const refs = await api("git/matching-refs/heads/clip-");
   return refs.map((r) => {
     const name = r.ref.replace("refs/heads/", "");
-    const m = name.match(/^clip-(\d{4}-\d{2}-\d{2})-([a-z0-9_]+)$/);
-    return m ? { name, date: m[1], channel: m[2], sha: r.object.sha } : null;
+    const m = name.match(/^clip-(\d{4}-\d{2}-\d{2})-([a-z0-9_]+)(?:-(\d{4}))?$/); // 速递：clip-日期-频道-时分
+    return m ? { name, date: m[1], channel: m[2], slot: m[3] || "", sha: r.object.sha } : null;
   }).filter(Boolean);
 }
 

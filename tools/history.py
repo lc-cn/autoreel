@@ -67,9 +67,12 @@ def _seconds(work):
         return None
 
 
-def add(work, channel, date):
-    rows = [r for r in load() if not (r.get("date") == date and r.get("channel") == channel)]
+def add(work, channel, date, slot=""):
     e = entry(work, channel, date)
+    if slot:  # 速递：一天多条，按分支区分
+        e["branch"] += f"-{slot}"
+        e["slot"] = slot
+    rows = [r for r in load() if r.get("branch", f"clip-{r.get('date')}-{r.get('channel')}") != e["branch"]]
     rows.append(e)
     save(rows)
     if e.get("next"):  # 记下「下一天要讲什么」
@@ -129,7 +132,7 @@ def main():
     if not a:
         raise SystemExit(__doc__)
     if a[0] == "add":
-        add(a[1], a[2], a[3]); print(commit_push()); return
+        add(a[1], a[2], a[3], a[4] if len(a) > 4 else ""); print(commit_push()); return
     if a[0] == "promise":
         p = promise(a[1], a[2])
         print(f"{a[2]} 的「{a[1]}」前一期预告过：{p['topic']}（{p['from']} 那期结尾说的）。这一期必须讲这个。" if p else f"{a[2]} 的「{a[1]}」没有预告，正常选题。")
