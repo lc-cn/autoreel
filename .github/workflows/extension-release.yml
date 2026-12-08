@@ -1,0 +1,68 @@
+# 浏览器插件自动发布：extension/manifest.json 的版本号变了，就把 extension/ 打包成 zip 发一个 Release。
+# 下载 zip 解压后，在 chrome://extensions 里「加载已解压的扩展程序」选中解压出来的文件夹即可；
+# 更新时用新文件夹替换旧的（放在同一位置），再点插件的「重新加载」，设置和登录状态会保留。
+name: 插件 Release
+
+on:
+  push:
+    branches: [master, main]
+    paths: [extension/manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extension-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 读版本号
+        id: v
+        run: |
+          ver=$(python3 -c 'import json;print(json.load(open("extension/manifest.json"))["version"])')
+          tag="extension-v$ver"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "exists=1" >> "$GITHUB_OUTPUT"
+            echo "$tag 已经发布过，跳过"
+          fi
+
+      - name: 打包
+        if: steps.v.outputs.exists != '1'
+        run: |
+          mkdir -p dist/autoreel-extension
+          cp -r extension/. dist/autoreel-extension/
+          (cd dist && zip -qr "autoreel-extension-${{ steps.v.outputs.ver }}.zip" autoreel-extension)
+          prev=$(git tag -l 'extension-v*' --sort=-v:refname | head -1)
+          {
+            echo "自影浏览器插件 ${{ steps.v.outputs.ver }}"
+            echo
+            echo "**安装**：下载下面的 zip 并解压，Chrome 打开 chrome://extensions，打开「开发者模式」，点「加载已解压的扩展程序」，选中解压出来的 autoreel-extension 文件夹。"
+            echo
+            echo "**更新**：用新的 autoreel-extension 文件夹替换旧的（放在同一位置），再在 chrome://extensions 里点插件的「重新加载」。设置和登录状态会保留。"
+            echo
+            echo "## 这一版的改动"
+            echo
+            if [ -n "$prev" ]; then range="$prev..HEAD"; else range="HEAD~20..HEAD"; fi
+            git log --no-merges --format='- %s' $range -- extension/ || true
+          } > dist/notes.md
+
+      - name: 发布
+        if: steps.v.outputs.exists != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" "dist/autoreel-extension-${{ steps.v.outputs.ver }}.zip" \
+            --target "$GITHUB_SHA" \
+            --title "插件 ${{ steps.v.outputs.ver }}" \
+            --notes-file dist/notes.md \
+            --latest
