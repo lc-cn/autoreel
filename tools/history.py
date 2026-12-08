@@ -57,7 +57,7 @@ def entry(work, channel, date):
             "items": [clean(it.get("title")) for it in s.get("items", [])],
             "quiz": (s.get("quiz") or {}).get("question", ""), "hook_type": s.get("hook_type", ""),
             "follow_cue": bool(s.get("follow_cue")), "next": clean(s.get("next")),
-            "seconds": _seconds(work), "fx": meta.get("fx"), "shots": meta.get("shots"), "branch": f"clip-{date}-{channel}"}
+            "seconds": _seconds(work), "fx": meta.get("fx"), "shots": meta.get("shots"), "cover": meta.get("cover"), "outro": meta.get("outro"), "branch": f"clip-{date}-{channel}"}
 
 
 def _seconds(work):

@@ -124,7 +124,8 @@ class Ctx:
 
 
     def toon(self, i, spec, seconds):
-        where = "开场" if str(i).split("_")[0] == "h" else f"第 {int(str(i).split('_')[0]) + 1} 段"
+        head = str(i).split("_")[0]
+        where = {"h": "开场", "o": "结尾"}.get(head) or f"第 {int(head) + 1} 段"
         try:
             import toon
             if not toon.available():

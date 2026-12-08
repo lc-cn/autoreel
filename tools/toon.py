@@ -33,7 +33,7 @@
            cloud 云 / table 桌子 / drum 鼓 / basket 筐 / fish 鱼 / flower 花 / snake 蛇 / tiger 老虎 / fox 狐狸 / ox 牛 / sheep 羊 / fence 篱笆
            道具动作 do：appear 出现 / fly 飞走 / fall 掉下 / shake 抖动 / grow 变大 / glow 发光 / run 跑过 / hop 跳
            道具还可以写 when（0–1，动作在这一段的什么时候开始，例如 0.7 = 后段）、size（大小倍数）、face: "left"
-  camera   push 缓慢推近（默认）/ pan 横移 / shake 晃动 / still 不动
+  camera   auto 自动分镜（默认：全景开场，关键时刻切近景、龙点睛推到眼睛上）/ push 只缓慢推近 / pan 横移 / shake 打雷：闪电、白闪、镜头抖动 / still 不动
 
 用法（被 scenes.Ctx 调用）：clip(spec, cast, seconds, out_mp4, cache_dir, shape="full"|"card") -> 视频路径或 None
 自己预览：python3 tools/toon.py demo [输出目录]     # 出一张总览图和一段样片
@@ -102,92 +102,149 @@ def _shade(c, k=0.78):
 
 # ───────── 角色（脚底中点为原点，朝右，身高约 560） ─────────
 def character(cid, L):
-    """返回角色的 SVG。各关节都是单独的 <g>，原点就在关节处，GSAP 绕 svgOrigin "0 0" 旋转。"""
+    """返回角色的 SVG。各关节都是单独的 <g>，原点就在关节处，GSAP 绕 svgOrigin "0 0" 旋转。
+    关节：legL/legR（胯）、upper（腰，上半身）、skirt（腰下衣摆）、armL/armR（肩）、foreL/foreR（肘）、head（脖子）。
+    表情：eyesN 平常 / eyesH 笑眼 / eyesC 闭眼；mc 微笑 / mo 说话 / mO 吃惊 / mf 撇嘴 / mg 大笑；brows 眉毛。"""
     kid, old = L["age"] == "kid", L["age"] == "old"
-    s = 0.78 if kid else 1.0
+    s = 0.8 if kid else 1.0
     skin, cl, cl2, hc = L["skin"], L["cloth"], L["cloth2"], L["hair_color"]
-    dk = _shade(cl)
+    dk, dk2, lt = _shade(cl), _shade(cl, 0.6), _shade(cl, 1.18)
+    skd = _shade(skin, 0.86)
     robe = L["dress"] == "robe"
     st = f'stroke="{OUT}" stroke-width="{SW}" stroke-linejoin="round" stroke-linecap="round"'
-    pants = dk if robe else "#3b4a6b"
-    shoe = "#2a1a14"
+    thin = f'stroke="{OUT}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"'
+    pants = dk2 if robe else "#34405e"
 
     def leg(side):
-        x = -28 if side == "L" else 28
-        return (f'<g transform="translate({x},-175)"><g id="{cid}-leg{side}">'
-                f'<rect x="-19" y="0" width="38" height="165" rx="16" fill="{pants}" {st}/>'
-                f'<ellipse cx="10" cy="166" rx="32" ry="15" fill="{shoe}" {st}/></g></g>')
+        x = -30 if side == "L" else 30
+        toe = (f'<path d="M -22 150 Q -26 176 4 178 L 34 178 Q 50 176 46 162 Q 40 148 20 148 Z" fill="#2b2220" {st}/>'
+               if robe else f'<path d="M -24 150 Q -28 178 6 178 L 36 178 Q 52 172 42 156 Q 30 146 10 148 Z" fill="#f4f4f4" {st}/>'
+                            f'<path d="M -22 170 L 44 170" stroke="#d9534f" stroke-width="6"/>')
+        return (f'<g transform="translate({x},-178)"><g id="{cid}-leg{side}">'
+                f'<path d="M -20 -4 L 20 -4 L 17 152 Q 0 158 -17 152 Z" fill="{pants}" {st}/>{toe}</g></g>')
+
+    def hand():
+        return (f'<path d="M -16 -6 Q -22 18 -8 26 Q 6 32 16 20 Q 22 6 16 -6 Z" fill="{skin}" {thin}/>'
+                f'<path d="M 14 0 Q 26 4 22 14" fill="{skin}" {thin}/>')
 
     def arm(side):
-        x = -70 if side == "L" else 70
-        sleeve = cl if side == "R" else dk
-        cuff = (f'<rect x="-24" y="70" width="48" height="26" rx="12" fill="{cl2}" {st}/>' if robe else "")
-        return (f'<g transform="translate({x},-340)"><g id="{cid}-arm{side}">'
-                f'<rect x="-20" y="-6" width="40" height="104" rx="20" fill="{sleeve}" {st}/>{cuff}'
-                f'<g transform="translate(0,92)"><g id="{cid}-fore{side}">'
-                f'<rect x="-17" y="-6" width="34" height="80" rx="17" fill="{sleeve}" {st}/>'
-                f'<circle cx="0" cy="84" r="21" fill="{skin}" {st}/>'
-                f'<g id="{cid}-hand{side}" transform="translate(0,84)"></g>'
-                f'</g></g></g></g>')
+        x = -68 if side == "L" else 68
+        sleeve, sh = (cl, dk) if side == "R" else (dk, dk2)
+        if robe:  # 广袖：上臂贴身，小臂袖口张开
+            up = f'<path d="M -24 -10 Q -28 50 -22 96 L 22 96 Q 28 50 24 -10 Q 0 -24 -24 -10 Z" fill="{sleeve}" {st}/>'
+            fore = (f'<g transform="translate(0,90)"><g id="{cid}-fore{side}">'
+                    f'<g transform="translate(0,92)"><g id="{cid}-hand{side}">{hand()}</g></g>'
+                    f'<path d="M -22 -8 L -40 70 Q -44 96 -14 96 L 30 96 Q 46 94 40 70 L 22 -8 Z" fill="{sleeve}" {st}/>'
+                    f'<path d="M -40 82 Q 0 104 40 82" fill="none" stroke="{cl2}" stroke-width="10"/>'
+                    f'<path d="M 10 0 L 26 80" stroke="{sh}" stroke-width="8" opacity="0.6"/></g></g>')
+        else:
+            up = f'<path d="M -22 -10 Q -26 40 -20 70 L 20 70 Q 26 40 22 -10 Q 0 -22 -22 -10 Z" fill="{sleeve}" {st}/>'
+            fore = (f'<g transform="translate(0,64)"><g id="{cid}-fore{side}">'
+                    f'<path d="M -15 -6 L -14 86 Q 0 94 14 86 L 15 -6 Z" fill="{skin}" {st}/>'
+                    f'<g transform="translate(0,92)"><g id="{cid}-hand{side}">{hand()}</g></g></g></g>')
+        return f'<g transform="translate({x},-340)"><g id="{cid}-arm{side}">{up}{fore}</g></g>'
 
+    # 上身（腰以上）和衣摆（腰以下，走路时会摆）
     if robe:
-        torso = (f'<path d="M -72 -362 Q 0 -380 72 -362 L 100 -128 Q 0 -112 -100 -128 Z" fill="{cl}" {st}/>'
-                 f'<path d="M -30 -366 L 0 -300 L 30 -366" fill="none" stroke="{cl2}" stroke-width="14" stroke-linecap="round"/>'
-                 f'<path d="M -30 -366 L 0 -300 L 30 -366" fill="none" stroke="{OUT}" stroke-width="3"/>'
-                 f'<rect x="-80" y="-262" width="160" height="26" rx="8" fill="{cl2}" {st}/>')
+        chest = (f'<path d="M -70 -364 Q 0 -382 70 -364 Q 86 -310 84 -250 L -84 -250 Q -86 -310 -70 -364 Z" fill="{cl}" {st}/>'
+                 f'<path d="M 36 -366 Q 74 -320 80 -254 L 56 -254 Q 50 -320 36 -366 Z" fill="{dk}" opacity="0.55"/>'
+                 f'<path d="M 30 -372 L -46 -256" stroke="{OUT}" stroke-width="26" stroke-linecap="round"/>'
+                 f'<path d="M 30 -372 L -46 -256" stroke="{cl2}" stroke-width="16" stroke-linecap="round"/>'
+                 f'<path d="M -30 -372 L 2 -330" stroke="{OUT}" stroke-width="22" stroke-linecap="round"/>'
+                 f'<path d="M -30 -372 L 2 -330" stroke="{cl2}" stroke-width="12" stroke-linecap="round"/>')
+        skirt = (f'<path d="M -86 -6 L 86 -6 L 116 128 Q 0 146 -116 128 Z" fill="{cl}" {st}/>'
+                 f'<path d="M 50 -4 L 70 132 L 112 126 L 84 -4 Z" fill="{dk}" opacity="0.5"/>'
+                 f'<path d="M -110 112 Q 0 132 110 112" fill="none" stroke="{cl2}" stroke-width="12"/>'
+                 f'<path d="M -30 0 Q -36 70 -40 136 M 18 0 Q 22 70 26 138" fill="none" stroke="{dk2}" stroke-width="4" opacity="0.5"/>')
+        belt = (f'<rect x="-88" y="-262" width="176" height="28" rx="10" fill="{cl2}" {st}/>'
+                f'<g id="{cid}-ribbon"><path d="M -20 -240 Q -26 -180 -36 -150 L -16 -146 Q -10 -190 -6 -240 Z" fill="{cl2}" {thin}/>'
+                f'<path d="M 4 -240 Q 8 -186 2 -140 L 20 -142 Q 22 -190 16 -240 Z" fill="{cl2}" {thin}/></g>'
+                f'<circle cx="-4" cy="-248" r="12" fill="{cl2}" {thin}/>')
     else:
-        torso = (f'<path d="M -70 -362 Q 0 -376 70 -362 L 74 -176 Q 0 -166 -74 -176 Z" fill="{cl}" {st}/>'
-                 f'<path d="M -26 -366 Q 0 -340 26 -366" fill="none" stroke="{OUT}" stroke-width="4"/>')
+        chest = (f'<path d="M -68 -364 Q 0 -378 68 -364 Q 80 -300 76 -250 L -76 -250 Q -80 -300 -68 -364 Z" fill="{cl}" {st}/>'
+                 f'<path d="M 34 -366 Q 70 -320 72 -254 L 52 -254 Q 48 -320 34 -366 Z" fill="{dk}" opacity="0.5"/>'
+                 f'<path d="M -26 -370 Q 0 -344 26 -370" fill="none" stroke="{OUT}" stroke-width="5"/>')
+        skirt = (f'<path d="M -78 -6 L 78 -6 L 80 70 Q 0 80 -80 70 Z" fill="{cl}" {st}/>'
+                 f'<path d="M 48 -4 L 56 72 L 78 70 L 76 -4 Z" fill="{dk}" opacity="0.5"/>')
+        belt = ""
+    # 头：以脖子 (0,-360) 为原点，脸中心 (0,-120)
+    ears = f'<ellipse cx="-108" cy="-112" rx="20" ry="26" fill="{skin}" {st}/><ellipse cx="108" cy="-112" rx="20" ry="26" fill="{skin}" {st}/>'
+    face = (f'<ellipse cx="0" cy="-120" rx="114" ry="110" fill="{skin}" {st}/>'
+            f'<path d="M 70 -40 Q 104 -70 108 -120 Q 112 -60 60 -22 Z" fill="{skd}" opacity="0.6"/>'
+            f'<ellipse cx="66" cy="-80" rx="20" ry="12" fill="#f28c8c" opacity="0.45"/><ellipse cx="-40" cy="-80" rx="20" ry="12" fill="#f28c8c" opacity="0.45"/>'
+            f'<path d="M 22 -100 Q 28 -94 22 -88" fill="none" stroke="{skd}" stroke-width="5" stroke-linecap="round"/>')
+    if old:
+        face += f'<path d="M -50 -170 Q -30 -176 -10 -170 M 20 -172 Q 40 -178 60 -172" fill="none" stroke="{skd}" stroke-width="4"/>'
 
-    # 头：以脖子 (0,-360) 为原点，脸中心 (0,-118)
-    face = (f'<circle cx="0" cy="-118" r="112" fill="{skin}" {st}/>'
-            f'<circle cx="62" cy="-84" r="17" fill="#f29a8a" opacity="0.55"/><circle cx="-46" cy="-84" r="17" fill="#f29a8a" opacity="0.55"/>')
-    eyes = (f'<g id="{cid}-eyes"><ellipse cx="44" cy="-124" rx="11" ry="16" fill="{OUT}"/><ellipse cx="-22" cy="-124" rx="11" ry="16" fill="{OUT}"/>'
-            f'<circle cx="47" cy="-130" r="4" fill="#fff"/><circle cx="-19" cy="-130" r="4" fill="#fff"/></g>')
-    brows = (f'<g id="{cid}-brows"><path d="M 28 -156 Q 44 -164 60 -156" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/>'
-             f'<path d="M -38 -156 Q -22 -164 -6 -156" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/></g>')
-    mouth = (f'<path id="{cid}-mc" d="M 0 -78 Q 14 -66 28 -78" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/>'
-             f'<ellipse id="{cid}-mo" cx="14" cy="-74" rx="15" ry="13" fill="#8c2f2f" stroke="{OUT}" stroke-width="4" opacity="0"/>')
+    def eye(x):
+        return (f'<ellipse cx="{x}" cy="-124" rx="15" ry="19" fill="#fff" {thin}/>'
+                f'<ellipse class="{cid}-pupil" cx="{x + 4}" cy="-122" rx="10" ry="13" fill="#2b1d18"/>'
+                f'<circle cx="{x + 8}" cy="-129" r="4.5" fill="#fff"/><circle cx="{x + 1}" cy="-116" r="2" fill="#fff"/>')
+    eyes = (f'<g id="{cid}-eyesN">{eye(46)}{eye(-20)}</g>'
+            f'<g id="{cid}-eyesH" opacity="0"><path d="M 32 -120 Q 46 -138 60 -120 M -34 -120 Q -20 -138 -6 -120" fill="none" stroke="{OUT}" stroke-width="7" stroke-linecap="round"/></g>'
+            f'<g id="{cid}-eyesC" opacity="0"><path d="M 32 -122 Q 46 -112 60 -122 M -34 -122 Q -20 -112 -6 -122" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/></g>')
+    bc = "#e8e4dc" if old else hc
+    brows = (f'<g id="{cid}-brows"><g id="{cid}-browR"><path d="M 28 -158 Q 46 -168 64 -158" fill="none" stroke="{OUT}" stroke-width="12" stroke-linecap="round"/>'
+             f'<path d="M 28 -158 Q 46 -168 64 -158" fill="none" stroke="{bc}" stroke-width="6" stroke-linecap="round"/></g>'
+             f'<g id="{cid}-browL"><path d="M -38 -158 Q -20 -168 -2 -158" fill="none" stroke="{OUT}" stroke-width="12" stroke-linecap="round"/>'
+             f'<path d="M -38 -158 Q -20 -168 -2 -158" fill="none" stroke="{bc}" stroke-width="6" stroke-linecap="round"/></g></g>')
+    mouth = (f'<path id="{cid}-mc" d="M 2 -72 Q 16 -60 30 -72" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/>'
+             f'<g id="{cid}-mo" opacity="0"><path d="M 0 -76 Q 16 -76 32 -76 Q 30 -50 16 -50 Q 2 -50 0 -76 Z" fill="#7a2626" {thin}/>'
+             f'<path d="M 6 -58 Q 16 -64 26 -58 Q 22 -51 16 -51 Q 10 -51 6 -58 Z" fill="#e86a6a"/></g>'
+             f'<ellipse id="{cid}-mO" cx="16" cy="-66" rx="11" ry="15" fill="#7a2626" {thin} opacity="0"/>'
+             f'<path id="{cid}-mf" d="M 2 -62 Q 16 -74 30 -62" fill="none" stroke="{OUT}" stroke-width="6" stroke-linecap="round" opacity="0"/>'
+             f'<g id="{cid}-mg" opacity="0"><path d="M -6 -80 L 38 -80 Q 36 -44 16 -44 Q -4 -44 -6 -80 Z" fill="#7a2626" {thin}/>'
+             f'<path d="M -4 -80 L 36 -80 L 34 -70 L -2 -70 Z" fill="#fff"/><path d="M 4 -54 Q 16 -62 28 -54 Q 24 -45 16 -45 Q 8 -45 4 -54 Z" fill="#e86a6a"/></g>')
     back_hair, top_hair = "", ""
     hs = f'fill="{hc}" {st}'
-    cap_path = f'M -112 -112 Q -118 -236 0 -238 Q 118 -236 112 -112 Q 96 -170 40 -178 Q -60 -186 -112 -112 Z'
+    shine = f'<path d="M -70 -200 Q -40 -226 0 -228" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity="0.28"/>'
+    cap_path = 'M -116 -106 Q -124 -238 0 -240 Q 124 -238 116 -106 Q 104 -160 56 -176 Q 30 -150 -10 -170 Q -60 -186 -116 -106 Z'
     if L["hair"] == "bun":
-        top_hair = (f'<path d="{cap_path}" {hs}/><circle cx="-6" cy="-252" r="34" {hs}/>'
-                    f'<rect x="-50" y="-258" width="90" height="10" rx="5" fill="#d9b44a" stroke="{OUT}" stroke-width="3"/>')
+        top_hair = (f'<path d="{cap_path}" {hs}/>{shine}<circle cx="-4" cy="-256" r="36" {hs}/>'
+                    f'<path d="M -30 -270 Q -4 -246 22 -270" fill="none" stroke="#fff" stroke-width="6" opacity="0.25"/>'
+                    f'<path d="M -64 -262 L 58 -248" stroke="{OUT}" stroke-width="12" stroke-linecap="round"/><path d="M -64 -262 L 58 -248" stroke="#d9b44a" stroke-width="6" stroke-linecap="round"/>'
+                    f'<circle cx="58" cy="-248" r="8" fill="#e0412f" {thin}/>')
     elif L["hair"] == "short":
-        top_hair = f'<path d="M -114 -108 Q -122 -240 0 -240 Q 122 -240 114 -108 Q 100 -168 60 -170 Q 10 -200 -40 -176 Q -96 -170 -114 -108 Z" {hs}/>'
+        top_hair = (f'<path d="M -118 -104 Q -128 -244 0 -244 Q 128 -244 118 -104 Q 108 -150 80 -166 L 70 -146 L 50 -172 L 30 -150 L 10 -176 Q -60 -190 -118 -104 Z" {hs}/>{shine}')
     elif L["hair"] == "long":
-        back_hair = f'<path d="M -110 -150 Q -150 40 -60 60 L 70 60 Q 150 40 110 -150 Z" {hs}/>'
-        top_hair = f'<path d="{cap_path}" {hs}/><circle cx="-80" cy="-210" r="26" {hs}/>'
+        back_hair = f'<path d="M -116 -150 Q -160 30 -70 70 L 74 70 Q 160 30 116 -150 Z" {hs}/>'
+        top_hair = (f'<path d="{cap_path}" {hs}/>{shine}<circle cx="-70" cy="-226" r="30" {hs}/><circle cx="70" cy="-226" r="30" {hs}/>'
+                    f'<path d="M 70 -256 L 96 -280 M 84 -244 L 110 -262" stroke="#d9b44a" stroke-width="6" stroke-linecap="round"/><circle cx="98" cy="-282" r="8" fill="#f27aa0" {thin}/>')
     elif L["hair"] == "ponytail":
-        back_hair = f'<path d="M -96 -200 Q -190 -150 -150 -40 Q -130 -120 -90 -150 Z" {hs}/>'
-        top_hair = f'<path d="{cap_path}" {hs}/>'
+        back_hair = f'<g id="{cid}-tail"><path d="M -96 -206 Q -200 -170 -170 -30 Q -150 -110 -92 -150 Z" {hs}/></g>'
+        top_hair = f'<path d="{cap_path}" {hs}/>{shine}<circle cx="-98" cy="-190" r="14" fill="#f27aa0" {thin}/>'
     elif L["hair"] == "twin":
-        top_hair = (f'<path d="{cap_path}" {hs}/><circle cx="-72" cy="-226" r="32" {hs}/><circle cx="72" cy="-226" r="32" {hs}/>'
-                    f'<path d="M -98 -214 L -60 -200 M 98 -214 L 60 -200" stroke="#d94f4f" stroke-width="8"/>')
+        top_hair = (f'<path d="{cap_path}" {hs}/>{shine}<circle cx="-74" cy="-232" r="34" {hs}/><circle cx="74" cy="-232" r="34" {hs}/>'
+                    f'<path d="M -104 -218 Q -84 -200 -62 -206 M 104 -218 Q 84 -200 62 -206" fill="none" stroke="#d94f4f" stroke-width="9" stroke-linecap="round"/>')
     elif L["hair"] == "bald":
-        top_hair = (f'<path d="M -60 -206 Q -20 -228 20 -222" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity="0.6"/>'
-                    f'<g fill="{OUT}"><circle cx="-14" cy="-196" r="4"/><circle cx="8" cy="-200" r="4"/><circle cx="30" cy="-196" r="4"/></g>')
+        top_hair = (f'<path d="M -64 -206 Q -24 -228 18 -224" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" opacity="0.5"/>'
+                    f'<g fill="{OUT}" opacity="0.8"><circle cx="-16" cy="-198" r="4.5"/><circle cx="8" cy="-202" r="4.5"/><circle cx="32" cy="-198" r="4.5"/></g>')
     elif L["hair"] == "cap":
-        top_hair = (f'<path d="{cap_path}" {hs}/><path d="M -92 -186 Q -96 -270 0 -272 Q 96 -270 92 -186 Z" fill="#1d1d24" {st}/>'
-                    f'<rect x="-178" y="-212" width="70" height="20" rx="8" fill="#1d1d24" {st}/><rect x="108" y="-212" width="70" height="20" rx="8" fill="#1d1d24" {st}/>')
+        top_hair = (f'<path d="{cap_path}" {hs}/><path d="M -96 -184 Q -100 -276 0 -278 Q 100 -276 96 -184 Q 0 -198 -96 -184 Z" fill="#1d1d24" {st}/>'
+                    f'<path d="M -60 -260 Q 0 -272 60 -260" fill="none" stroke="#fff" stroke-width="6" opacity="0.2"/>'
+                    f'<g id="{cid}-wings"><rect x="-188" y="-214" width="84" height="20" rx="10" fill="#1d1d24" {st}/><rect x="104" y="-214" width="84" height="20" rx="10" fill="#1d1d24" {st}/></g>')
     elif L["hair"] == "crown":
-        top_hair = (f'<path d="{cap_path}" {hs}/><path d="M -70 -200 L -70 -270 L -36 -238 L 0 -286 L 36 -238 L 70 -270 L 70 -200 Z" fill="#f2c230" {st}/>'
-                    f'<circle cx="0" cy="-226" r="10" fill="#d93b3b" stroke="{OUT}" stroke-width="3"/>')
+        top_hair = (f'<path d="{cap_path}" {hs}/>{shine}<path d="M -74 -204 L -78 -274 L -38 -240 L 0 -292 L 38 -240 L 78 -274 L 74 -204 Q 0 -216 -74 -204 Z" fill="#f2c230" {st}/>'
+                    f'<path d="M 20 -268 L 34 -246 L 60 -262" fill="none" stroke="#fff" stroke-width="5" opacity="0.5"/>'
+                    f'<circle cx="0" cy="-228" r="11" fill="#d93b3b" {thin}/><circle cx="-46" cy="-222" r="7" fill="#3f6fb5" {thin}/><circle cx="46" cy="-222" r="7" fill="#3f6fb5" {thin}/>')
     beard = ""
     if L["beard"] == "short":
-        beard = f'<path d="M -2 -50 Q 14 -6 30 -50 Q 14 -40 -2 -50 Z" fill="{hc}" {st}/>'
+        beard = (f'<path d="M 0 -48 Q 16 -6 32 -48 Q 16 -38 0 -48 Z" fill="{hc}" {thin}/>'
+                 f'<path d="M -8 -86 Q 6 -94 14 -86 M 18 -86 Q 26 -94 40 -86" fill="none" stroke="{hc}" stroke-width="7" stroke-linecap="round"/>')
     elif L["beard"] == "long":
-        beard = (f'<path d="M -34 -50 Q -30 10 14 70 Q 58 10 62 -50 Q 40 -26 14 -26 Q -12 -26 -34 -50 Z" fill="{hc}" {st}/>'
-                 f'<path d="M -14 -92 Q 14 -100 42 -92" fill="none" stroke="{hc}" stroke-width="12" stroke-linecap="round"/>')
-    head = (f'<g transform="translate(0,-360)"><g id="{cid}-head">{back_hair}{face}{eyes}{brows}{mouth}{beard}{top_hair}'
+        beard = (f'<g id="{cid}-beard"><path d="M -40 -50 Q -36 20 16 80 Q 66 20 70 -50 Q 44 -24 16 -24 Q -12 -24 -40 -50 Z" fill="{hc}" {st}/>'
+                 f'<path d="M 0 -30 Q 6 20 16 50 M 32 -30 Q 28 20 22 54" fill="none" stroke="{_shade(hc, 0.85)}" stroke-width="4"/></g>'
+                 f'<path d="M -16 -88 Q 8 -100 16 -86 Q 26 -100 48 -88" fill="none" stroke="{hc}" stroke-width="12" stroke-linecap="round"/>')
+    head = (f'<g transform="translate(0,-360)"><g id="{cid}-head">{back_hair}{ears}{face}{eyes}{brows}{mouth}{beard}{top_hair}'
             f'<g id="{cid}-fx"></g></g></g>')
+    neck = f'<rect x="-24" y="-392" width="48" height="40" rx="12" fill="{skd}" {thin}/>'
     lean = ' transform="rotate(6)"' if old else ""
-    upper = (f'<g transform="translate(0,-175)"><g id="{cid}-upper"{lean}><g transform="translate(0,175)">'
-             f'{arm("L")}{torso}{head}{arm("R")}</g></g></g>')
+    upper = (f'<g transform="translate(0,-250)"><g id="{cid}-upper"{lean}><g transform="translate(0,250)">'
+             f'{arm("L")}{neck}{chest}{belt}{head}{arm("R")}</g></g></g>')
+    skirt_g = f'<g transform="translate(0,-250)"><g id="{cid}-skirt">{skirt}</g></g>'
     return (f'<g id="{cid}-scale" transform="scale({s})"><g id="{cid}-body">'
-            f'<ellipse cx="0" cy="6" rx="110" ry="16" fill="#000" opacity="0.16"/>'
-            f'{leg("L")}{leg("R")}{upper}</g></g>')
+            f'<ellipse cx="0" cy="4" rx="120" ry="18" fill="#000" opacity="0.18"/>'
+            f'{leg("L")}{leg("R")}{skirt_g}{upper}</g></g>')
 
 
 # ───────── 手持物 ─────────
@@ -204,20 +261,60 @@ HELD = {
 }
 
 
+def _along(d, n, off):
+    """沿一条由 M + 若干 Q 组成的路径取 n 个点，返回 (x, y, 法向 x, 法向 y)，点向上偏移 off（用来摆龙背上的鳍）。"""
+    nums = [float(v) for v in re.findall(r"-?\d+\.?\d*", d)]
+    p0 = (nums[0], nums[1])
+    segs, k = [], 2
+    while k + 3 < len(nums) + 1 and k + 3 <= len(nums) - 1 + 1:
+        c, p1 = (nums[k], nums[k + 1]), (nums[k + 2], nums[k + 3])
+        segs.append((p0, c, p1)); p0 = p1; k += 4
+    out = []
+    for m in range(n):
+        u = (m + 0.5) / n * len(segs)
+        (a, c, b), t = segs[min(int(u), len(segs) - 1)], u - min(int(u), len(segs) - 1)
+        x = (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0]
+        y = (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]
+        dx = 2 * (1 - t) * (c[0] - a[0]) + 2 * t * (b[0] - c[0])
+        dy = 2 * (1 - t) * (c[1] - a[1]) + 2 * t * (b[1] - c[1])
+        ln = (dx * dx + dy * dy) ** 0.5 or 1
+        nx, ny = dy / ln, -dx / ln
+        if ny > 0:  # 法向朝下的地方（曲线拐弯处）改朝上，鳍都长在背上
+            nx, ny = -nx, -ny
+        ux, uy = nx * 0.5, -1.0  # 鳍大体朝上，随身体弯曲略微倾斜
+        ul = (ux * ux + uy * uy) ** 0.5
+        out.append((x + nx * off, y + ny * off, ux / ul, uy / ul))
+    return out
+
+
 # ───────── 道具（底部中点为原点） ─────────
 def prop(kind, pid):
     st = f'stroke="{OUT}" stroke-width="{SW}" stroke-linejoin="round" stroke-linecap="round"'
+    thin = f'stroke="{OUT}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"'
     P = {
-        "dragon": f'<path d="M -250 -170 Q -170 -380 -50 -250 Q 50 -140 150 -290 Q 190 -350 235 -335" fill="none" stroke="{OUT}" stroke-width="64" stroke-linecap="round"/>'
-                  f'<path d="M -250 -170 Q -170 -380 -50 -250 Q 50 -140 150 -290 Q 190 -350 235 -335" fill="none" stroke="#2f8f5b" stroke-width="52" stroke-linecap="round"/>'
-                  f'<path d="M -250 -170 Q -170 -380 -50 -250 Q 50 -140 150 -290 Q 190 -350 235 -335" fill="none" stroke="#f2c230" stroke-width="14" stroke-dasharray="2 22" stroke-linecap="round" transform="translate(0,14)"/>'
-                  f'<path d="M -200 -300 l 10 -40 l 18 34 M -120 -330 l 12 -42 l 16 38 M 0 -200 l 14 -40 l 14 36 M 100 -250 l 16 -40 l 10 38" fill="#e0412f" {st}/>'
-                  f'<path d="M -150 -250 l -20 70 l -30 10 M -150 -250 l 0 0 M 60 -200 l 10 70 l -24 16" fill="none" stroke="{OUT}" stroke-width="16" stroke-linecap="round"/>'
-                  f'<path d="M -150 -250 l -20 70 l -30 10 M 60 -200 l 10 70 l -24 16" fill="none" stroke="#2f8f5b" stroke-width="8" stroke-linecap="round"/>'
-                  f'<path d="M 220 -380 Q 250 -420 300 -400 L 340 -360 Q 350 -320 300 -300 L 230 -300 Z" fill="#2f8f5b" {st}/>'
-                  f'<path d="M 250 -392 L 236 -450 M 280 -398 L 290 -456" {st}/><path d="M 340 -340 Q 380 -360 400 -330 M 336 -320 Q 380 -300 392 -270" fill="none" stroke="#f2c230" stroke-width="5"/>'
-                  f'<circle cx="290" cy="-360" r="16" fill="#fff" stroke="{OUT}" stroke-width="4"/>'
-                  f'<circle id="{pid}-eye" cx="294" cy="-360" r="9" fill="{OUT}" opacity="0"/>',
+        "dragon": (lambda body: (
+            f'<path d="M -330 -120 Q -360 -40 -300 -60 Q -330 -120 -290 -150 Z" fill="#e0412f" {st}/>'
+            f'<path d="{body}" fill="none" stroke="{OUT}" stroke-width="78" stroke-linecap="round"/>'
+            f'<path d="{body}" fill="none" stroke="#2f9460" stroke-width="64" stroke-linecap="round"/>'
+            f'<path d="{body}" fill="none" stroke="#f3dc8a" stroke-width="22" stroke-linecap="round" transform="translate(0,20)"/>'
+            f'<path d="{body}" fill="none" stroke="#d9b65a" stroke-width="22" stroke-dasharray="3 16" transform="translate(0,20)"/>'
+            f'<path d="{body}" fill="none" stroke="#237a4c" stroke-width="40" stroke-dasharray="14 14" opacity="0.5" transform="translate(0,-8)"/>'
+            + "".join(f'<path d="M {x + ny * 16 - nx * 6:.0f} {y - nx * 16 - ny * 6:.0f} L {x + nx * 40:.0f} {y + ny * 40:.0f} L {x - ny * 16 - nx * 6:.0f} {y + nx * 16 - ny * 6:.0f} Z" fill="#e0412f" {st}/>' for x, y, nx, ny in _along(body, 7, 30))
+            + "".join(f'<g transform="translate({x},{y}) rotate({r})"><path d="M 0 0 L 6 70" stroke="{OUT}" stroke-width="24" stroke-linecap="round"/><path d="M 0 0 L 6 70" stroke="#2f9460" stroke-width="14" stroke-linecap="round"/>'
+                      f'<path d="M -10 74 L -22 98 M 6 76 L 6 102 M 20 72 L 32 94" stroke="#f2c230" stroke-width="8" stroke-linecap="round"/></g>' for x, y, r in ((-220, -150, 20), (-120, -200, -10), (40, -140, 15), (130, -190, -20)))
+            + f'<g transform="translate(250,-330)">'
+            f'<path d="M -40 -40 Q -90 -110 -30 -100 Q -60 -150 10 -120 Q 20 -170 60 -110 Z" fill="#e0412f" {st}/>'
+            f'<path d="M -10 -60 Q -20 -130 -50 -150 M -30 -120 L -66 -126 M 20 -64 Q 30 -130 10 -160 M 22 -120 L 50 -140" fill="none" stroke="{OUT}" stroke-width="16" stroke-linecap="round"/>'
+            f'<path d="M -10 -60 Q -20 -130 -50 -150 M -30 -120 L -66 -126 M 20 -64 Q 30 -130 10 -160 M 22 -120 L 50 -140" fill="none" stroke="#f2c230" stroke-width="8" stroke-linecap="round"/>'
+            f'<path d="M -50 -20 Q -40 -80 30 -76 Q 90 -74 130 -40 L 134 -8 Q 90 -6 60 4 Q 120 14 124 30 Q 60 56 -10 40 Q -60 30 -50 -20 Z" fill="#2f9460" {st}/>'
+            f'<path d="M 64 4 Q 100 10 120 22 L 112 28 Q 80 20 60 12 Z" fill="#fff"/>'
+            f'<path d="M 120 -40 L 126 -24 L 132 -38 M 110 -38 L 114 -26" stroke="#fff" stroke-width="5"/>'
+            f'<circle cx="112" cy="-56" r="7" fill="{OUT}"/>'
+            f'<path d="M 120 -20 Q 190 -40 220 0 Q 240 30 210 40 M 110 20 Q 170 40 190 90 Q 196 110 176 112" fill="none" stroke="#f2c230" stroke-width="6" stroke-linecap="round"/>'
+            f'<ellipse cx="40" cy="-38" rx="22" ry="18" fill="#fff" {thin}/>'
+            f'<g id="{pid}-eye" opacity="0"><ellipse cx="46" cy="-38" rx="12" ry="15" fill="#2b1d18"/><circle cx="50" cy="-44" r="5" fill="#fff"/></g>'
+            f'<path d="M 14 -60 Q 40 -70 64 -58" fill="none" stroke="{OUT}" stroke-width="8" stroke-linecap="round"/></g>'))(
+            "M -300 -100 Q -250 -320 -150 -250 Q -60 -190 -20 -230 Q 40 -280 90 -200 Q 140 -140 200 -260 Q 220 -300 250 -320"),
         "tree": f'<rect x="-26" y="-260" width="52" height="260" rx="10" fill="#8a5a2b" {st}/>'
                 f'<circle cx="0" cy="-330" r="120" fill="#4f9d5a" {st}/><circle cx="-90" cy="-260" r="80" fill="#5bab66" {st}/><circle cx="90" cy="-270" r="84" fill="#5bab66" {st}/>',
         "stump": f'<path d="M -70 0 L -56 -90 L 56 -90 L 70 0 Z" fill="#8a5a2b" {st}/><ellipse cx="0" cy="-90" rx="56" ry="18" fill="#d9b48a" {st}/>'
@@ -292,7 +389,7 @@ def backdrop(bg, time):
     else:
         sky += f'<circle cx="860" cy="360" r="80" fill="#fff1a8" opacity="0.9"/>'
     clouds = "" if time == "night" else (
-        f'<g fill="#fff" opacity="0.9"><ellipse cx="200" cy="520" rx="140" ry="44"/><ellipse cx="270" cy="490" rx="90" ry="50"/>'
+        f'<g class="drift" fill="#fff" opacity="0.9"><ellipse cx="200" cy="520" rx="140" ry="44"/><ellipse cx="270" cy="490" rx="90" ry="50"/>'
         f'<ellipse cx="760" cy="640" rx="160" ry="40"/><ellipse cx="700" cy="614" rx="80" ry="44"/></g>')
     hills = (f'<path d="M -200 {G - 120} Q 100 {G - 420} 380 {G - 200} Q 620 {G - 460} 900 {G - 180} Q 1100 {G - 330} 1300 {G - 150} L 1300 {G} L -200 {G} Z" fill="#a7c99a" opacity="0.9"/>'
              f'<path d="M -200 {G - 60} Q 200 {G - 260} 520 {G - 90} Q 860 {G - 250} 1300 {G - 80} L 1300 {G} L -200 {G} Z" fill="#8dbb83"/>')
@@ -381,6 +478,75 @@ def backdrop(bg, time):
     return far, mid, ground
 
 
+def ambient(bg, time, seconds):
+    """环境动效：飘落的花瓣/树叶、萤火虫、室内光柱和浮尘。返回 (前景 svg, js)。"""
+    svg, js = [], []
+    rnd = [((k * 137) % 1000) / 1000 for k in range(1, 40)]
+    if time == "night":
+        for k in range(7):
+            x, y = 80 + rnd[k] * 920, GROUND - 120 - rnd[k + 7] * 600
+            svg.append(f'<circle id="ff{k}" cx="{x:.0f}" cy="{y:.0f}" r="7" fill="#fff6a0" opacity="0" style="filter:drop-shadow(0 0 10px #ffe066)"/>')
+            js.append(f'tl.fromTo("#ff{k}", {{opacity: 0.1, x: 0, y: 0}}, {{opacity: 0.95, x: {(rnd[k + 3] - 0.5) * 120:.0f}, y: {(rnd[k + 5] - 0.5) * 80:.0f}, duration: {1.1 + rnd[k] * 0.8:.2f}, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(seconds / 1.2))}}}, {rnd[k + 9] * 0.8:.2f});')
+    elif bg in ("courtyard", "temple", "mountain", "river", "field", "palace", "street"):
+        color = {"courtyard": "#f7a8c4", "temple": "#f7a8c4", "palace": "#f7c8d8"}.get(bg, "#e9a23b")
+        for k in range(8):
+            x0 = 60 + rnd[k] * 960
+            dur = 3.5 + rnd[k + 8] * 2.5
+            svg.append(f'<path id="lf{k}" d="M 0 -12 Q 12 0 0 12 Q -12 0 0 -12 Z" fill="{color}" stroke="{OUT}" stroke-width="2" transform="translate({x0:.0f},-40)"/>')
+            frac = rnd[k + 16]  # 有的叶子一开场就在半空：先从半空落到地上，再从顶上循环（时间轴上不能有负的开始时间）
+            y_mid = -40 + frac * (GROUND + 100)
+            x_end = x0 + (rnd[k + 4] - 0.3) * 260
+            first = dur * (1 - frac)
+            js.append(f'tl.fromTo("#lf{k}", {{x: {x0 + (x_end - x0) * frac:.0f}, y: {y_mid:.0f}, rotation: {frac * 300:.0f}}}, {{x: {x_end:.0f}, y: {GROUND + 60}, rotation: 400, duration: {first:.2f}, ease: "none", immediateRender: true}}, 0);')
+            if first < seconds:
+                reps = max(0, int((seconds - first) / dur))
+                js.append(f'tl.fromTo("#lf{k}", {{x: {x0:.0f}, y: -40, rotation: 0}}, {{x: {x_end:.0f}, y: {GROUND + 60}, rotation: {200 + rnd[k] * 300:.0f}, duration: {dur:.2f}, ease: "none", repeat: {reps}, immediateRender: false}}, {first:.2f});')
+            js.append(f'tl.fromTo("#lf{k}", {{scaleX: 1}}, {{scaleX: 0.3, duration: 0.45, yoyo: true, repeat: {max(1, int(seconds / 0.45)) | 1}, ease: "sine.inOut"}}, 0);')
+    if bg in ("study", "classroom", "home"):
+        svg.insert(0, f'<path d="M 640 {GROUND - 900} L 960 {GROUND - 900} L 1180 {GROUND} L 300 {GROUND} Z" fill="#fff6d8" opacity="0.28"/>')
+        for k in range(10):
+            x, y = 500 + rnd[k] * 500, GROUND - 120 - rnd[k + 10] * 700
+            svg.append(f'<circle id="dm{k}" cx="{x:.0f}" cy="{y:.0f}" r="{3 + rnd[k + 2] * 3:.1f}" fill="#fff" opacity="0.6"/>')
+            js.append(f'tl.fromTo("#dm{k}", {{x: 0, y: 0}}, {{x: {(rnd[k + 5] - 0.5) * 80:.0f}, y: {-40 - rnd[k] * 60:.0f}, duration: {T(seconds)}, ease: "sine.inOut"}}, 0);')
+    return "".join(svg), js
+
+
+def camera_plan(beats, seconds, shape, mode):
+    """自动分镜：全景开场，挑最多 2 个关键时刻切近景（说话、吃惊、画画、龙点睛……），再切回全景。
+    beats：[(开始, 结束, 优先级, 目标 x, 目标 y, 放大倍数)]。返回 GSAP 语句。"""
+    fy = CARD_VIEW[0] + CARD_VIEW[1] / 2 + 30 if shape == "card" else 1040
+    js = []
+
+    def frame(t, z, px, py, cut=True):
+        x = min(0.0, max(W - W * z, 540 - px * z))
+        y = min(0.0, max(H - H * z, fy - py * z))
+        # 镜头用 transform 属性直接切（GSAP 的 svgOrigin 换来换去会自动补偿位移，镜头会跑偏）
+        tr = f"translate({x:.1f},{y:.1f}) scale({z})"
+        if cut:
+            js.append(f'tl.set("#cam", {{attr: {{transform: "{tr}"}}}}, {T(t)});')
+        else:
+            js.append(f'tl.to("#cam", {{attr: {{transform: "{tr}"}}, duration: 0.6, ease: "power2.inOut"}}, {T(t)});')
+
+    js.append('tl.set("#cam", {attr: {transform: "translate(0,0) scale(1)"}}, 0);')
+    if mode in ("auto", "shake") and seconds >= 3.5:
+        chosen = []
+        for b in sorted(beats, key=lambda b: (-b[2], b[0])):
+            s, e = max(b[0], 0.9), min(b[1], seconds - 0.5)
+            if e - s < 1.0:
+                continue
+            e = min(e, s + 2.2)
+            if all(e + 0.7 < c[0] or s > c[1] + 0.7 for c in chosen):
+                chosen.append((s, e) + tuple(b[2:]))
+            if len(chosen) == 2:
+                break
+        for s, e, _, px, py, z in sorted(chosen):
+            frame(s, z, px, py)
+            frame(e, 1, 540, 960)
+    # 整段缓慢推近，近景里也不会完全静止
+    js.append(f'tl.fromTo("#push", {{attr: {{transform: "translate(0,0) scale(1)"}}}}, {{attr: {{transform: "translate({-540 * 0.05:.1f},{-fy * 0.05:.1f}) scale(1.05)"}}, duration: {T(seconds)}, ease: "none"}}, 0);')
+    return js
+
+
 # ───────── 位置与动作 ─────────
 def _x(at, default):
     if isinstance(at, (int, float)):
@@ -389,147 +555,236 @@ def _x(at, default):
 
 
 def _actor_js(cid, a, s, e, face, x0, x1, held_ids):
-    """一个角色在 [s, e) 里做动作 a 的 GSAP 语句。朝右时前手是 R（画面右边那只）。"""
-    d = max(0.4, e - s)
+    """一个角色在 [s, e) 里做动作 a 的 GSAP 语句。朝右时前手是 R（画面右边那只）。
+    动作都带预备和收尾（先往反方向蓄一下、做完回弹），表情跟着动作换。"""
+    d = max(0.5, e - s)
     j = []
     ar, al, fr, fl = f"#{cid}-armR", f"#{cid}-armL", f"#{cid}-foreR", f"#{cid}-foreL"
-    head, up, body = f"#{cid}-head", f"#{cid}-upper", f"#{cid}-body"
-    lr, ll, mo, eyes = f"#{cid}-legR", f"#{cid}-legL", f"#{cid}-mo", f"#{cid}-eyes"
+    head, up, body, skirt = f"#{cid}-head", f"#{cid}-upper", f"#{cid}-body", f"#{cid}-skirt"
+    lr, ll, eyes = f"#{cid}-legR", f"#{cid}-legL", f"#{cid}-eyesN"
     O = 'svgOrigin: "0 0"'
+    MOUTHS = ("mc", "mo", "mO", "mf", "mg")
+    EYES = ("eyesN", "eyesH", "eyesC")
+
+    def q(*sels):
+        return "[" + ", ".join(f'"{x}"' for x in sels) + "]"
 
     def rot(sel, v, t, dur=0.3, ease="power2.out"):
         j.append(f'tl.to("{sel}", {{rotation: {v}, {O}, duration: {T(dur)}, ease: "{ease}"}}, {T(t)});')
 
     def back(t, sels=(ar, al, fr, fl, head, up)):
-        j.append(f'tl.to([{", ".join(chr(34) + x + chr(34) for x in sels)}], {{rotation: 0, {O}, duration: 0.3, ease: "power2.inOut"}}, {T(t)});')
+        j.append(f'tl.to({q(*sels)}, {{rotation: 0, {O}, duration: 0.35, ease: "back.out(1.6)"}}, {T(t)});')
 
-    def mouth(t0, t1, k=0.14):
+    def expr(t0, t1, mouth=None, eye=None):
+        """t0 起换表情，t1 换回平常（微笑、睁眼）。"""
+        for group, pick, normal in ((MOUTHS, mouth, "mc"), (EYES, eye, "eyesN")):
+            if not pick:
+                continue
+            j.append(f'tl.set({q(*(f"#{cid}-{x}" for x in group))}, {{opacity: 0}}, {T(t0)});')
+            j.append(f'tl.set("#{cid}-{pick}", {{opacity: 1}}, {T(t0)});')
+            j.append(f'tl.set({q(*(f"#{cid}-{x}" for x in group))}, {{opacity: 0}}, {T(t1)});')
+            j.append(f'tl.set("#{cid}-{normal}", {{opacity: 1}}, {T(t1)});')
+
+    def talk(t0, t1):
+        """说话：嘴巴一张一合（节奏有快有慢），眉毛偶尔扬一下。"""
+        j.append(f'tl.set("#{cid}-mc", {{opacity: 0}}, {T(t0)});')
+        t, k = t0, 0
+        while t < t1 - 0.12:
+            dur = (0.11, 0.16, 0.09, 0.2, 0.13)[k % 5]
+            j.append(f'tl.set("#{cid}-mo", {{opacity: {1 if k % 2 == 0 else 0}}}, {T(t)});')
+            t += dur; k += 1
+        j.append(f'tl.set("#{cid}-mo", {{opacity: 0}}, {T(t1)});')
+        j.append(f'tl.set("#{cid}-mc", {{opacity: 1}}, {T(t1)});')
+        j.append(f'tl.fromTo("#{cid}-brows", {{y: 0}}, {{y: -8, duration: 0.18, yoyo: true, repeat: 1, ease: "sine.inOut"}}, {T(t0 + 0.2)});')
+
+    def look(dx, dy, t0, t1):
+        j.append(f'tl.to(".{cid}-pupil", {{x: {dx}, y: {dy}, duration: 0.2}}, {T(t0)});')
+        j.append(f'tl.to(".{cid}-pupil", {{x: 0, y: 0, duration: 0.25}}, {T(t1)});')
+
+    def legs(t0, t1, k, amp, bob=14):
         n = max(1, int((t1 - t0) / k))
-        j.append(f'tl.fromTo("{mo}", {{opacity: 0}}, {{opacity: 1, duration: {T(k)}, ease: "steps(1)", yoyo: true, repeat: {n if n % 2 else n - 1}}}, {T(t0)});')
+        for sel, sign in ((lr, -1), (ll, 1)):
+            j.append(f'tl.fromTo("{sel}", {{rotation: {sign * amp}, {O}}}, {{rotation: {-sign * amp}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
+        for sel, sign in ((ar, 1), (al, -1)):
+            j.append(f'tl.fromTo("{sel}", {{rotation: {sign * amp * 0.7}, {O}}}, {{rotation: {-sign * amp * 0.7}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
+        j.append(f'tl.fromTo("{body}", {{y: 0}}, {{y: -{bob}, duration: {T(k / 2)}, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(t0)});')
+        j.append(f'tl.fromTo("{skirt}", {{skewX: -5}}, {{skewX: 5, svgOrigin: "0 0", duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
+        j.append(f'tl.fromTo("#{cid}-ribbon", {{rotation: -6, svgOrigin: "0 -248"}}, {{rotation: 8, svgOrigin: "0 -248", duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
+        j.append(f'tl.fromTo("{head}", {{rotation: -2, {O}}}, {{rotation: 2, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0 + 0.05)});')
+        rot(up, 5, t0, 0.25)
+        j.append(f'tl.to({q(lr, ll, ar, al, up, head)}, {{rotation: 0, {O}, duration: 0.2}}, {T(t1)});')
+        j.append(f'tl.to("{skirt}", {{skewX: 0, duration: 0.3, ease: "back.out(2)"}}, {T(t1)});')
 
-    def legs(t0, t1, k, amp):
-        n = max(1, int((t1 - t0) / k))
-        j.append(f'tl.fromTo("{lr}", {{rotation: -{amp}, {O}}}, {{rotation: {amp}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
-        j.append(f'tl.fromTo("{ll}", {{rotation: {amp}, {O}}}, {{rotation: -{amp}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
-        j.append(f'tl.fromTo("{ar}", {{rotation: {amp * 0.8}, {O}}}, {{rotation: -{amp * 0.8}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
-        j.append(f'tl.fromTo("{al}", {{rotation: -{amp * 0.8}, {O}}}, {{rotation: {amp * 0.8}, {O}, duration: {T(k)}, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(t0)});')
-        j.append(f'tl.fromTo("{body}", {{y: 0}}, {{y: -12, duration: {T(k / 2)}, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(t0)});')
-        j.append(f'tl.to(["{lr}", "{ll}", "{ar}", "{al}"], {{rotation: 0, {O}, duration: 0.15}}, {T(t1)});')
+    def jump(t, h=80, n=1, gap=0.5):
+        """预备下蹲 → 起跳拉长 → 落地压扁 → 回弹。"""
+        for m in range(n):
+            t1 = t + m * gap
+            j.append(f'tl.to("{body}", {{scaleY: 0.9, scaleX: 1.06, {O}, y: 0, duration: 0.1, ease: "power2.out"}}, {T(t1)});')
+            j.append(f'tl.to("{body}", {{scaleY: 1.06, scaleX: 0.96, {O}, y: -{h}, duration: 0.18, ease: "power2.out"}}, {T(t1 + 0.1)});')
+            j.append(f'tl.to("{body}", {{scaleY: 0.92, scaleX: 1.05, {O}, y: 0, duration: 0.16, ease: "power2.in"}}, {T(t1 + 0.28)});')
+            j.append(f'tl.to("{body}", {{scaleY: 1, scaleX: 1, {O}, duration: 0.2, ease: "back.out(3)"}}, {T(t1 + 0.44)});')
+            j.append(f'tl.fromTo("{skirt}", {{skewX: 0}}, {{skewX: 4, duration: 0.12, yoyo: true, repeat: 1}}, {T(t1 + 0.28)});')
 
-    def pop(sym, t, color="#e0412f"):
-        j.append(f'tl.call(() => {{ const g = document.querySelector("#{cid}-fx"); g.querySelectorAll(".sym").forEach(n => n.style.opacity = 0); }}, null, {T(t)});')
-        j.append(f'tl.fromTo("#{cid}-sym-{sym}", {{opacity: 0, scale: 0.3, svgOrigin: "120 -260"}}, {{opacity: 1, scale: 1, svgOrigin: "120 -260", duration: 0.25, ease: "back.out(3)"}}, {T(t)});')
-        j.append(f'tl.to("#{cid}-sym-{sym}", {{opacity: 0, duration: 0.2}}, {T(min(e, t + 1.4) - 0.2)});')
+    def pop(sym, t):
+        j.append(f'tl.set("#{cid}-fx .sym", {{opacity: 0}}, {T(t)});')
+        j.append(f'tl.fromTo("#{cid}-sym-{sym}", {{opacity: 0, scale: 0.3, svgOrigin: "120 -260"}}, {{opacity: 1, scale: 1, svgOrigin: "120 -260", duration: 0.3, ease: "back.out(3)"}}, {T(t)});')
+        j.append(f'tl.to("#{cid}-sym-{sym}", {{y: -12, duration: 0.5, yoyo: true, repeat: 1, ease: "sine.inOut"}}, {T(t + 0.3)});')
+        j.append(f'tl.to("#{cid}-sym-{sym}", {{opacity: 0, duration: 0.2}}, {T(min(e, t + 1.6) - 0.2)});')
+
+    def show_held(t):
+        if held_ids.get("R"):
+            j.append(f'tl.fromTo("#{held_ids["R"]}", {{opacity: 0, scale: 0.4, {O}}}, {{opacity: 1, scale: 1, {O}, duration: 0.2, ease: "back.out(2)"}}, {T(t)});')
 
     if a in ("walk", "run"):
-        k = 0.22 if a == "run" else 0.34
-        legs(s, e, k, 34 if a == "run" else 24)
+        k = 0.24 if a == "run" else 0.36
+        legs(s, e, k, 34 if a == "run" else 24, 20 if a == "run" else 12)
         if x0 != x1:
-            j.append(f'tl.fromTo("#{cid}", {{x: {x0}}}, {{x: {x1}, duration: {T(d)}, ease: "none"}}, {T(s)});')
+            j.append(f'tl.fromTo("#{cid}", {{x: {x0}}}, {{x: {x1}, duration: {T(d)}, ease: "power1.inOut"}}, {T(s)});')
+        if a == "run":
+            expr(s, e, mouth="mo")
     elif a == "talk":
-        mouth(s, e - 0.1)
-        j.append(f'tl.fromTo("{head}", {{rotation: -3, {O}}}, {{rotation: 3, {O}, duration: 0.45, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(d / 0.45)) - 1}}}, {T(s)});')
-        rot(ar, -40, s + 0.1); rot(fr, -50, s + 0.1)
-        back(e - 0.3)
+        talk(s + 0.05, e - 0.15)
+        rot(ar, 12, s, 0.15); rot(ar, -45, s + 0.15, 0.3, "back.out(2)"); rot(fr, -60, s + 0.15, 0.3)
+        beats = max(1, int((d - 0.6) / 0.6))
+        j.append(f'tl.fromTo("{fr}", {{rotation: -60, {O}}}, {{rotation: -35, {O}, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: {2 * beats - 1}}}, {T(s + 0.45)});')
+        j.append(f'tl.fromTo("{head}", {{rotation: -3, {O}}}, {{rotation: 4, {O}, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(d / 0.5)) - 1}}}, {T(s)});')
+        back(e - 0.35)
     elif a == "point":
-        rot(ar, -95, s, 0.25, "back.out(2)"); rot(fr, -10, s, 0.25)
-        rot(head, -4, s)
-        j.append(f'tl.fromTo("{ar}", {{rotation: -95, {O}}}, {{rotation: -88, {O}, duration: 0.3, yoyo: true, repeat: {max(1, int(d / 0.3)) - 1}, ease: "sine.inOut"}}, {T(s + 0.3)});')
-        mouth(s + 0.2, min(e, s + 1.2))
-        back(e - 0.3)
+        rot(ar, 15, s, 0.15)
+        rot(ar, -92, s + 0.15, 0.3, "back.out(2.5)"); rot(fr, -8, s + 0.15, 0.3)
+        rot(up, 6, s + 0.15, 0.3); rot(head, -6, s + 0.15)
+        look(5, -2, s + 0.1, e - 0.3)
+        talk(s + 0.35, min(e - 0.3, s + 1.3))
+        j.append(f'tl.fromTo("{ar}", {{rotation: -92, {O}}}, {{rotation: -86, {O}, duration: 0.35, yoyo: true, repeat: {max(1, int(d / 0.35) - 2) | 1}, ease: "sine.inOut"}}, {T(s + 0.5)});')
+        back(e - 0.35)
     elif a == "wave":
-        rot(ar, -160, s, 0.3, "back.out(2)")
-        j.append(f'tl.fromTo("{fr}", {{rotation: -20, {O}}}, {{rotation: 25, {O}, duration: 0.22, ease: "sine.inOut", yoyo: true, repeat: {max(1, int((d - 0.6) / 0.22)) | 1}}}, {T(s + 0.3)});')
-        back(e - 0.3)
-    elif a in ("surprised", "happy"):
-        rot(ar, -150, s, 0.2, "back.out(3)"); rot(al, 150, s, 0.2, "back.out(3)")
-        hops = 1 if a == "surprised" else max(2, int(d / 0.5))
-        j.append(f'tl.fromTo("{body}", {{y: 0}}, {{y: -70, duration: 0.2, ease: "power2.out", yoyo: true, repeat: {2 * hops - 1}}}, {T(s)});')
-        if a == "surprised":
-            j.append(f'tl.to("{eyes}", {{scale: 1.35, svgOrigin: "11 -124", duration: 0.15}}, {T(s)});')
-            j.append(f'tl.to("{mo}", {{opacity: 1, duration: 0.05}}, {T(s)});')
-            j.append(f'tl.to("{eyes}", {{scale: 1, svgOrigin: "11 -124", duration: 0.2}}, {T(e - 0.3)});')
-            j.append(f'tl.to("{mo}", {{opacity: 0, duration: 0.05}}, {T(e - 0.3)});')
-            pop("bang", s)
-        else:
-            mouth(s, e - 0.2, 0.25)
-            pop("note", s, "#3f6fb5")
-        back(e - 0.3)
+        rot(ar, -160, s, 0.35, "back.out(2)")
+        j.append(f'tl.fromTo("{fr}", {{rotation: -25, {O}}}, {{rotation: 25, {O}, duration: 0.2, ease: "sine.inOut", yoyo: true, repeat: {max(1, int((d - 0.7) / 0.2)) | 1}}}, {T(s + 0.3)});')
+        rot(head, 6, s, 0.3)
+        expr(s, e - 0.2, mouth="mg", eye="eyesH")
+        back(e - 0.35)
+    elif a == "surprised":
+        expr(s, e - 0.25, mouth="mO")
+        j.append(f'tl.to("{eyes}", {{scale: 1.3, svgOrigin: "13 -124", duration: 0.12, ease: "back.out(3)"}}, {T(s + 0.08)});')
+        j.append(f'tl.to("#{cid}-brows", {{y: -16, duration: 0.12}}, {T(s + 0.08)});')
+        jump(s, 60)
+        rot(ar, -150, s + 0.1, 0.2, "back.out(3)"); rot(al, 150, s + 0.1, 0.2, "back.out(3)")
+        rot(fr, -30, s + 0.1, 0.2); rot(fl, 30, s + 0.1, 0.2)
+        rot(head, -8, s + 0.1, 0.2)
+        j.append(f'tl.to("{eyes}", {{scale: 1, svgOrigin: "13 -124", duration: 0.2}}, {T(e - 0.3)});')
+        j.append(f'tl.to("#{cid}-brows", {{y: 0, duration: 0.2}}, {T(e - 0.3)});')
+        pop("bang", s + 0.15)
+        back(e - 0.35)
+    elif a == "happy":
+        expr(s, e - 0.2, mouth="mg", eye="eyesH")
+        hops = max(2, int(d / 0.6))
+        jump(s, 70, hops, 0.6)
+        rot(ar, -150, s + 0.1, 0.25, "back.out(3)"); rot(al, 150, s + 0.1, 0.25, "back.out(3)")
+        j.append(f'tl.fromTo({q(fr, fl)}, {{rotation: -20, {O}}}, {{rotation: 20, {O}, duration: 0.3, yoyo: true, repeat: {max(1, int(d / 0.3) - 2) | 1}, ease: "sine.inOut"}}, {T(s + 0.3)});')
+        pop("note", s + 0.2)
+        back(e - 0.35)
     elif a == "think":
-        rot(ar, -25, s, 0.35); rot(fr, -125, s, 0.35)
-        rot(head, 8, s, 0.4)
-        pop("q", s + 0.3)
+        rot(ar, -20, s, 0.4); rot(fr, -128, s, 0.4, "back.out(1.5)")
+        rot(head, 9, s + 0.1, 0.5, "sine.inOut")
+        look(4, -7, s + 0.1, e - 0.3)
+        j.append(f'tl.to("#{cid}-browR", {{y: -10, duration: 0.25}}, {T(s + 0.1)});')
+        j.append(f'tl.to("#{cid}-browR", {{y: 0, duration: 0.25}}, {T(e - 0.3)});')
+        j.append(f'tl.fromTo("{fr}", {{rotation: -128, {O}}}, {{rotation: -120, {O}, duration: 0.4, yoyo: true, repeat: {max(1, int(d / 0.4) - 2) | 1}}}, {T(s + 0.5)});')
+        pop("q", s + 0.4)
         back(e - 0.35)
     elif a in ("nod", "shake"):
-        n = max(2, int(d / 0.35))
+        n = max(2, int(d / 0.4))
+        expr(s, e - 0.1, eye="eyesH" if a == "nod" else None, mouth="mc" if a == "nod" else "mf")
         if a == "nod":
-            j.append(f'tl.fromTo("{head}", {{rotation: 0, {O}}}, {{rotation: 10, {O}, duration: 0.18, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(s)});')
+            j.append(f'tl.fromTo("{head}", {{rotation: 0, {O}}}, {{rotation: 12, {O}, duration: 0.2, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(s)});')
         else:
-            j.append(f'tl.fromTo("{head}", {{x: -10}}, {{x: 10, duration: 0.14, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(s)});')
-            j.append(f'tl.to("{head}", {{x: 0, duration: 0.1}}, {T(e - 0.1)});')
+            j.append(f'tl.fromTo("{head}", {{x: -12, rotation: -3, {O}}}, {{x: 12, rotation: 3, {O}, duration: 0.16, ease: "sine.inOut", yoyo: true, repeat: {2 * n - 1}}}, {T(s)});')
+            j.append(f'tl.to("{head}", {{x: 0, rotation: 0, {O}, duration: 0.12}}, {T(e - 0.12)});')
     elif a in ("paint", "write"):
-        rot(ar, -75, s, 0.3); rot(fr, -40, s, 0.3)
-        if held_ids.get("R"):
-            j.append(f'tl.to("#{held_ids["R"]}", {{opacity: 1, duration: 0.1}}, {T(s)});')
-        n = max(2, int((d - 0.5) / 0.26))
-        j.append(f'tl.fromTo("{fr}", {{rotation: -55, {O}}}, {{rotation: -15, {O}, duration: 0.26, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(s + 0.3)});')
-        rot(head, 6, s)
-        back(e - 0.3)
+        show_held(s)
+        rot(ar, -60, s, 0.3, "back.out(1.5)"); rot(fr, -50, s, 0.3)
+        rot(up, 7, s, 0.35); rot(head, 7, s, 0.35)
+        look(6, 4, s + 0.1, e - 0.3)
+        n = max(2, int((d - 0.6) / 0.28))
+        j.append(f'tl.fromTo("{fr}", {{rotation: -65, {O}}}, {{rotation: -25, {O}, duration: 0.28, ease: "sine.inOut", yoyo: true, repeat: {n - 1}}}, {T(s + 0.35)});')
+        j.append(f'tl.fromTo("{ar}", {{rotation: -60, {O}}}, {{rotation: -72, {O}, duration: 0.56, ease: "sine.inOut", yoyo: true, repeat: {max(1, n // 2) - 1}}}, {T(s + 0.35)});')
+        back(e - 0.35)
     elif a == "read":
-        rot(ar, -60, s, 0.3); rot(fr, -70, s, 0.3); rot(al, 30, s, 0.3); rot(fl, -60, s, 0.3)
-        if held_ids.get("R"):
-            j.append(f'tl.to("#{held_ids["R"]}", {{opacity: 1, duration: 0.1}}, {T(s)});')
-        rot(head, 12, s, 0.4)
-        back(e - 0.3)
+        show_held(s)
+        rot(ar, -55, s, 0.3); rot(fr, -75, s, 0.3); rot(al, 30, s, 0.3); rot(fl, -70, s, 0.3)
+        rot(head, 14, s, 0.4)
+        look(3, 6, s + 0.1, e - 0.3)
+        j.append(f'tl.fromTo(".{cid}-pupil", {{x: -2}}, {{x: 5, duration: 0.6, yoyo: true, repeat: {max(1, int(d / 0.6) - 2) | 1}}}, {T(s + 0.4)});')
+        back(e - 0.35)
     elif a == "bow":
-        rot(ar, -70, s, 0.3); rot(fr, -60, s, 0.3); rot(al, 20, s, 0.3); rot(fl, -100, s, 0.3)
-        j.append(f'tl.to("{up}", {{rotation: 28, {O}, duration: 0.4, ease: "power2.inOut", yoyo: true, repeat: 1, repeatDelay: {T(max(0.1, d - 1.2))}}}, {T(s + 0.2)});')
-        back(e - 0.3, (ar, al, fr, fl))
+        rot(ar, -60, s, 0.3); rot(fr, -75, s, 0.3); rot(al, 25, s, 0.3); rot(fl, -110, s, 0.3)
+        j.append(f'tl.to("{up}", {{rotation: 30, {O}, duration: 0.45, ease: "power2.inOut", yoyo: true, repeat: 1, repeatDelay: {T(max(0.1, d - 1.4))}}}, {T(s + 0.25)});')
+        expr(s + 0.25, e - 0.3, eye="eyesC")
+        back(e - 0.35, (ar, al, fr, fl))
     elif a == "sad":
-        rot(head, 16, s, 0.6); rot(up, 8, s, 0.6)
-        j.append(f'tl.to("#{cid}-brows", {{rotation: 0, y: 6, duration: 0.3}}, {T(s)});')
-        j.append(f'tl.fromTo("#{cid}-tear", {{opacity: 0, y: 0}}, {{opacity: 1, y: 60, duration: 0.9, repeat: {max(0, int(d / 1.0) - 1)}}}, {T(s + 0.3)});')
+        expr(s, e - 0.3, mouth="mf")
+        rot(head, 16, s, 0.7, "sine.inOut"); rot(up, 9, s, 0.7, "sine.inOut")
+        rot(ar, 8, s, 0.6); rot(al, -8, s, 0.6)
+        j.append(f'tl.to("#{cid}-browR", {{rotation: -16, svgOrigin: "34 -160", duration: 0.4}}, {T(s)});')
+        j.append(f'tl.to("#{cid}-browL", {{rotation: 16, svgOrigin: "-6 -160", duration: 0.4}}, {T(s)});')
+        look(0, 6, s, e - 0.3)
+        j.append(f'tl.fromTo("#{cid}-tear", {{opacity: 0, y: 0}}, {{opacity: 1, y: 70, duration: 1.0, ease: "power1.in", repeat: {max(0, int(d / 1.1) - 1)}}}, {T(s + 0.4)});')
         j.append(f'tl.to("#{cid}-tear", {{opacity: 0, duration: 0.1}}, {T(e - 0.1)});')
+        j.append(f'tl.to({q(f"#{cid}-browR", f"#{cid}-browL")}, {{rotation: 0, duration: 0.3}}, {T(e - 0.3)});')
         back(e - 0.4)
-        j.append(f'tl.to("#{cid}-brows", {{y: 0, duration: 0.3}}, {T(e - 0.3)});')
     elif a == "angry":
-        j.append(f'tl.fromTo("{head}", {{x: -6}}, {{x: 6, duration: 0.06, yoyo: true, repeat: {max(3, int(d / 0.06)) | 1}}}, {T(s)});')
-        j.append(f'tl.to("{head}", {{x: 0, duration: 0.05}}, {T(e - 0.05)});')
-        rot(ar, -20, s); rot(al, 20, s); rot(fr, -90, s); rot(fl, 90, s)
-        mouth(s, e - 0.2, 0.1)
-        pop("anger", s)
-        back(e - 0.3)
+        expr(s, e - 0.3, mouth="mf")
+        j.append(f'tl.to("#{cid}-browR", {{rotation: 18, svgOrigin: "34 -160", y: 4, duration: 0.2}}, {T(s)});')
+        j.append(f'tl.to("#{cid}-browL", {{rotation: -18, svgOrigin: "-6 -160", y: 4, duration: 0.2}}, {T(s)});')
+        rot(ar, -25, s, 0.2); rot(al, 25, s, 0.2); rot(fr, -100, s, 0.2); rot(fl, 100, s, 0.2)
+        jump(s + 0.1, 30)
+        j.append(f'tl.fromTo("{head}", {{x: -6}}, {{x: 6, duration: 0.06, yoyo: true, repeat: {max(3, int((d - 0.8) / 0.06)) | 1}}}, {T(s + 0.6)});')
+        j.append(f'tl.to("{head}", {{x: 0, duration: 0.05}}, {T(e - 0.3)});')
+        j.append(f'tl.to({q(f"#{cid}-browR", f"#{cid}-browL")}, {{rotation: 0, y: 0, duration: 0.3}}, {T(e - 0.3)});')
+        pop("anger", s + 0.1)
+        back(e - 0.35)
     elif a == "sleep":
-        rot(head, 20, s, 0.6)
-        j.append(f'tl.to("{eyes}", {{scaleY: 0.12, svgOrigin: "11 -124", duration: 0.3}}, {T(s)});')
-        pop("z", s + 0.4, "#3f6fb5")
-        j.append(f'tl.to("{eyes}", {{scaleY: 1, svgOrigin: "11 -124", duration: 0.2}}, {T(e - 0.2)});')
-        back(e - 0.3)
+        expr(s, e - 0.25, eye="eyesC", mouth="mO")
+        rot(head, 18, s, 0.8, "sine.inOut"); rot(up, 5, s, 0.8, "sine.inOut")
+        j.append(f'tl.fromTo("{up}", {{scaleY: 1, {O}}}, {{scaleY: 1.04, {O}, duration: 0.9, yoyo: true, repeat: {max(1, int(d / 0.9) - 2) | 1}, ease: "sine.inOut"}}, {T(s + 0.4)});')
+        pop("z", s + 0.5)
+        back(e - 0.35)
     elif a == "carry":
-        rot(ar, -80, s, 0.3); rot(al, 80, s, 0.3); rot(fr, -60, s, 0.3); rot(fl, 60, s, 0.3)
-        if held_ids.get("R"):
-            j.append(f'tl.to("#{held_ids["R"]}", {{opacity: 1, duration: 0.1}}, {T(s)});')
+        show_held(s)
+        rot(ar, -75, s, 0.3); rot(al, 75, s, 0.3); rot(fr, -55, s, 0.3); rot(fl, 55, s, 0.3)
+        expr(s, e - 0.2, mouth="mf")
         if x0 != x1:
-            legs(s, e, 0.4, 18)
-            j.append(f'tl.fromTo("#{cid}", {{x: {x0}}}, {{x: {x1}, duration: {T(d)}, ease: "none"}}, {T(s)});')
-        back(e - 0.3, (ar, al, fr, fl))
+            legs(s + 0.2, e, 0.45, 18, 16)
+            j.append(f'tl.fromTo("#{cid}", {{x: {x0}}}, {{x: {x1}, duration: {T(d - 0.2)}, ease: "power1.inOut"}}, {T(s + 0.2)});')
+        back(e - 0.35, (ar, al, fr, fl))
     elif a == "fight":
-        if held_ids.get("R"):
-            j.append(f'tl.to("#{held_ids["R"]}", {{opacity: 1, duration: 0.1}}, {T(s)});')
-        n = max(1, int(d / 0.6))
-        j.append(f'tl.fromTo("{ar}", {{rotation: -170, {O}}}, {{rotation: -60, {O}, duration: 0.3, ease: "power3.in", yoyo: true, repeat: {2 * n - 1}}}, {T(s)});')
+        show_held(s)
+        expr(s, e - 0.2, mouth="mf")
+        j.append(f'tl.to("#{cid}-browR", {{rotation: 14, svgOrigin: "34 -160", duration: 0.2}}, {T(s)});')
+        n = max(1, int(d / 0.7))
+        for m in range(n):
+            t1 = s + m * 0.7
+            rot(ar, -175, t1, 0.25, "power2.out")
+            rot(ar, -40, t1 + 0.25, 0.15, "power4.in")
+            j.append(f'tl.to("#{cid}", {{x: "+=24", duration: 0.15, ease: "power4.in"}}, {T(t1 + 0.25)});')
+        j.append(f'tl.to("#{cid}-browR", {{rotation: 0, duration: 0.2}}, {T(e - 0.3)});')
         back(e - 0.3)
-    else:  # idle
-        rot(ar, -8, s, 0.5); rot(al, 8, s, 0.5)
+    else:  # idle：重心微微左右移、手臂放松地晃
+        j.append(f'tl.fromTo("{body}", {{x: -3}}, {{x: 3, duration: 1.2, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(d / 1.2)) - 1}}}, {T(s)});')
+        rot(ar, -6, s, 0.6, "sine.inOut"); rot(al, 6, s, 0.6, "sine.inOut")
+        j.append(f'tl.fromTo("{head}", {{rotation: -2, {O}}}, {{rotation: 3, {O}, duration: 1.4, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(d / 1.4)) - 1}}}, {T(s)});')
     return j
 
 
 SYMS = {
-    "bang": f'<text x="120" y="-250" font-size="120" font-weight="900" fill="#e0412f" stroke="{OUT}" stroke-width="4">!</text>',
-    "q": f'<text x="110" y="-250" font-size="110" font-weight="900" fill="#3f6fb5" stroke="{OUT}" stroke-width="4">?</text>',
-    "note": f'<text x="110" y="-250" font-size="100" font-weight="900" fill="#f2a530" stroke="{OUT}" stroke-width="4">♪</text>',
-    "z": f'<text x="100" y="-250" font-size="80" font-weight="900" fill="#3f6fb5" stroke="{OUT}" stroke-width="3">Z z</text>',
-    "anger": f'<path d="M 110 -300 l 20 20 m 20 -20 l -20 20 m 40 -10 l 20 -20 m -40 0 l 20 20" stroke="#e0412f" stroke-width="10" stroke-linecap="round"/>',
+    "bang": f'<path d="M 140 -380 L 170 -380 L 160 -290 L 150 -290 Z" fill="#e0412f" stroke="{OUT}" stroke-width="5" stroke-linejoin="round"/><circle cx="155" cy="-262" r="14" fill="#e0412f" stroke="{OUT}" stroke-width="5"/>'
+            f'<path d="M 110 -350 L 90 -380 M 200 -350 L 222 -376 M 205 -300 L 236 -300" stroke="{OUT}" stroke-width="6" stroke-linecap="round"/>',
+    "q": f'<text x="120" y="-250" font-size="120" font-weight="900" fill="#3f6fb5" stroke="{OUT}" stroke-width="5" paint-order="stroke">?</text>',
+    "note": f'<text x="110" y="-250" font-size="100" font-weight="900" fill="#f2a530" stroke="{OUT}" stroke-width="5" paint-order="stroke">♪</text>'
+            f'<text x="190" y="-310" font-size="70" font-weight="900" fill="#e0412f" stroke="{OUT}" stroke-width="4" paint-order="stroke">♪</text>',
+    "z": f'<text x="110" y="-250" font-size="80" font-weight="900" fill="#7fa8e8" stroke="{OUT}" stroke-width="4" paint-order="stroke">Z</text>'
+         f'<text x="170" y="-310" font-size="56" font-weight="900" fill="#7fa8e8" stroke="{OUT}" stroke-width="4" paint-order="stroke">z</text>',
+    "anger": f'<g transform="translate(150,-320)"><path d="M -30 -10 Q -10 -10 -10 -30 M 10 -30 Q 10 -10 30 -10 M 30 10 Q 10 10 10 30 M -10 30 Q -10 10 -30 10" fill="none" stroke="#e0412f" stroke-width="10" stroke-linecap="round"/></g>',
 }
 
 
@@ -538,7 +793,7 @@ def build(spec, cast, seconds, shape="full"):
     bg = spec.get("bg") if spec.get("bg") in BGS else "courtyard"
     time = spec.get("time") if spec.get("time") in SKY else "day"
     far, mid, ground = backdrop(bg, time)
-    js, chars, layers = [], [], []
+    js, chars, layers, beats = [], [], [], []
     actors = [x for x in (spec.get("actors") or []) if isinstance(x, dict)][:3]
     props = [x for x in (spec.get("props") or []) if isinstance(x, dict) and x.get("what") in PROPS][:4]
     if not actors and not props:
@@ -556,6 +811,10 @@ def build(spec, cast, seconds, shape="full"):
         when = p.get("when")
         when = max(0.1, min(0.9, float(when))) if isinstance(when, (int, float)) else None
         js.extend(_prop_js(pid, kind, p.get("do"), seconds, x, y, sc, when))
+        if p.get("do") == "fly":  # 起飞前推到它身上（龙：推到眼睛，看着眼睛被点上）
+            tf = max(0.7, seconds * (when if when is not None else 0.6))
+            tx, ty = (x + 290 * sc, y - 370 * sc) if kind == "dragon" else (x, y - 100 * sc)
+            beats.append((tf - 1.3, tf + 0.1, 5, tx, ty, 2.2 if kind == "dragon" else 1.8))
     # 角色
     n = len(actors)
     defaults = {1: [540], 2: [300, 780], 3: [220, 540, 860]}[n] if n else []
@@ -577,8 +836,7 @@ def build(spec, cast, seconds, shape="full"):
         svg = character(cid, L)
         if hk:
             held_ids["R"] = f"{cid}-held"
-            svg = svg.replace(f'<g id="{cid}-handR" transform="translate(0,84)"></g>',
-                              f'<g id="{cid}-handR" transform="translate(0,84)"><g id="{cid}-held" opacity="0">{HELD[hk]}</g></g>')
+            svg = svg.replace(f'<g id="{cid}-handR">', f'<g id="{cid}-handR"><g id="{cid}-held" opacity="0">{HELD[hk]}</g>', 1)
         fx = "".join(f'<g id="{cid}-sym-{k2}" class="sym" opacity="0">{v}</g>' for k2, v in SYMS.items())
         fx += f'<path id="{cid}-tear" d="M -20 -104 q -12 22 0 30 q 12 -8 0 -30 Z" fill="#7ec8f0" opacity="0"/>'
         svg = svg.replace(f'<g id="{cid}-fx"></g>', f'<g id="{cid}-fx">{fx}</g>')
@@ -587,7 +845,7 @@ def build(spec, cast, seconds, shape="full"):
         if say:
             chars.append(say)
             # 气泡放在头的侧面（空间大的一边），不往上叠，免得挡住画面上方的标题
-            bw, sc_ = 70 + 54 * len(say), (0.78 if L["age"] == "kid" else 1.0)
+            bw, sc_ = 70 + 54 * len(say), (0.8 if L["age"] == "kid" else 1.0)
             hy = -478 * sc_
             right = x1 + 120 * sc_ + bw + 20 < 1060 and (x1 <= 540 or x1 - 120 * sc_ - bw - 20 < 20)
             bx = 120 * sc_ + 24 if right else -120 * sc_ - 24 - bw
@@ -601,13 +859,19 @@ def build(spec, cast, seconds, shape="full"):
         # 常驻：呼吸、眨眼
         js.append(f'tl.fromTo("#{cid}-upper", {{scaleY: 1, svgOrigin: "0 0"}}, {{scaleY: 1.02, svgOrigin: "0 0", duration: 1.1, ease: "sine.inOut", yoyo: true, repeat: {max(1, int(seconds / 1.1)) | 1}}}, 0);')
         for bt in [0.9 + k * 0.4 + 2.7 * m for m in range(int(seconds / 2.7) + 1) if 0.9 + k * 0.4 + 2.7 * m < seconds - 0.3]:
-            js.append(f'tl.to("#{cid}-eyes", {{scaleY: 0.1, svgOrigin: "11 -124", duration: 0.07, yoyo: true, repeat: 1}}, {T(bt)});')
+            js.append(f'tl.to("#{cid}-eyesN", {{scaleY: 0.1, svgOrigin: "13 -124", duration: 0.07, yoyo: true, repeat: 1}}, {T(bt)});')
         # 动作按顺序平均分配；位置只在 walk / run / carry 里变化
         t0 = 0.15 + k * 0.2
         span = (seconds - t0 - 0.1) / len(dos)
         moving = [d for d in dos if d in ("walk", "run", "carry")]
+        csc = 0.8 if L["age"] == "kid" else 1.0
         for m, d in enumerate(dos):
             s, e = t0 + m * span, t0 + (m + 1) * span
+            pr = {"surprised": 4, "happy": 3, "paint": 3, "write": 3, "angry": 3, "sad": 3, "talk": 2 + bool(a.get("say")),
+                  "point": 2, "think": 2, "read": 2, "sleep": 2, "fight": 3}.get(d)
+            if pr:
+                px = x1 if (d not in ("walk", "run", "carry") and m > 0) or x0 == x1 else x0
+                beats.append((s + 0.05, e, pr, px + (40 if face == "right" else -40) * csc, GROUND - 400 * csc, 1.7 if csc == 1 else 1.9))
             if d in moving and d == moving[0]:
                 js.extend(_actor_js(cid, d, s, e, face, x0, x1, held_ids))
             else:
@@ -618,20 +882,37 @@ def build(spec, cast, seconds, shape="full"):
             js.append(f'tl.fromTo("#{cid}-say", {{opacity: 0, scale: 0.6, svgOrigin: "0 -500"}}, {{opacity: 1, scale: 1, svgOrigin: "0 -500", duration: 0.25, ease: "back.out(2)"}}, {T(ts)});')
             if x1 != x0:  # 气泡跟着人走：气泡在角色组里，自动跟随
                 pass
-    cam = spec.get("camera") if spec.get("camera") in ("push", "pan", "shake", "still") else "push"
-    if cam == "push":
-        js.append(f'tl.fromTo("#cam", {{scale: 1}}, {{scale: 1.07, svgOrigin: "540 {GROUND - 300}", duration: {T(seconds)}, ease: "none"}}, 0);')
-    elif cam == "pan":
-        js.append(f'tl.fromTo("#cam", {{x: 40, scale: 1.08, svgOrigin: "540 {GROUND - 300}"}}, {{x: -40, duration: {T(seconds)}, ease: "none"}}, 0);')
-    elif cam == "shake":
-        js.append(f'tl.fromTo("#cam", {{x: -8, scale: 1.04, svgOrigin: "540 {GROUND - 300}"}}, {{x: 8, duration: 0.07, yoyo: true, repeat: {max(1, int(seconds / 0.07)) | 1}}}, 0);')
+    cam = spec.get("camera") if spec.get("camera") in ("auto", "push", "pan", "shake", "still") else "auto"
+    if cam != "still":
+        js.extend(camera_plan(beats, seconds, shape, cam))
+    if cam == "pan":
+        js.append(f'tl.fromTo("#shake", {{attr: {{transform: "translate(40,0)"}}}}, {{attr: {{transform: "translate(-40,0)"}}, duration: {T(seconds)}, ease: "none"}}, 0);')
+    flash = ""
+    if cam == "shake":  # 打雷：一道闪电、白闪、镜头抖动（在道具起飞时，没有就在中段）
+        tf = next((b[1] - 0.2 for b in beats if b[2] == 5), seconds * 0.45)
+        flash = (f'<rect id="flash" x="0" y="0" width="{W}" height="{H}" fill="#fff" opacity="0"/>'
+                 f'<path id="bolt" d="M 760 120 L 640 520 L 730 520 L 600 980 L 860 440 L 760 440 L 860 120 Z" fill="#fff6a0" stroke="#f2c230" stroke-width="8" opacity="0"/>')
+        js.append(f'tl.fromTo("#flash", {{opacity: 0.85}}, {{opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false}}, {T(tf)});')
+        js.append(f'tl.fromTo("#bolt", {{opacity: 1}}, {{opacity: 0, duration: 0.35, ease: "steps(3)", immediateRender: false}}, {T(tf)});')
+        js.append(f'tl.fromTo("#shake", {{attr: {{transform: "translate(-14,6)"}}}}, {{attr: {{transform: "translate(14,-6)"}}, duration: 0.05, yoyo: true, repeat: 11, ease: "none"}}, {T(tf)});')
+        js.append(f'tl.set("#shake", {{attr: {{transform: "translate(0,0)"}}}}, {T(tf + 0.62)});')
     if cam != "still":
         js.append(f'tl.fromTo("#far", {{x: 0}}, {{x: -30, duration: {T(seconds)}, ease: "none"}}, 0);')
         js.append(f'tl.fromTo("#mid", {{x: 0}}, {{x: -14, duration: {T(seconds)}, ease: "none"}}, 0);')
+        js.append(f'tl.fromTo(".drift", {{x: 0}}, {{x: 90, duration: {T(seconds)}, ease: "none"}}, 0);')
+    amb, amb_js = ambient(bg, time, seconds)
+    js.extend(amb_js)
+    overlay = (f'<defs><radialGradient id="vig" cx="50%" cy="55%" r="75%"><stop offset="0.6" stop-color="#000" stop-opacity="0"/>'
+               f'<stop offset="1" stop-color="#1a0f08" stop-opacity="0.35"/></radialGradient>'
+               f'<linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c8" stop-opacity="0.22"/>'
+               f'<stop offset="0.5" stop-color="#fff1c8" stop-opacity="0"/></linearGradient>'
+               f'<filter id="haze"><feGaussianBlur stdDeviation="1.6"/></filter></defs>'
+               f'<rect x="0" y="0" width="{W}" height="{H}" fill="url(#warm)"/><rect x="0" y="0" width="{W}" height="{H}" fill="url(#vig)"/>')
     vb = f"0 {CARD_VIEW[0]} {W} {CARD_VIEW[1]}" if shape == "card" else f"0 0 {W} {H}"
     vw, vh = (W, CARD_VIEW[1]) if shape == "card" else (W, H)
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" width="{vw}" height="{vh}" style="position:absolute;left:0;top:0;font-family:ZenHei,sans-serif">'
-           f'<g id="cam"><g id="far">{far}</g><g id="mid">{mid}</g><g id="ground">{ground}</g>{"".join(layers)}</g></svg>')
+           f'<g id="shake" transform="translate(0,0)"><g id="push" transform="translate(0,0) scale(1)"><g id="cam" transform="translate(0,0) scale(1)"><g id="far" filter="url(#haze)">{far}</g><g id="mid">{mid}</g><g id="ground">{ground}</g>'
+           f'{"".join(layers)}{amb}</g></g></g>{overlay}{flash}</svg>')
     return svg, js, "".join(chars), (vw, vh)
 
 
@@ -683,8 +964,19 @@ def _font(chars, out):
     os.remove(tmp)
 
 
+def _lazy(line):
+    """fromTo 在时间轴上默认一创建就把起始值套上去，排在后面的动作会提前露出来（比如开场手就已经抬着）。
+    开始时间晚于 0 的 fromTo 一律改成到点才生效。"""
+    m = re.match(r"^tl\.fromTo\(.*\}, ([\d.]+)\);$", line)
+    if not m or float(m[1]) <= 0.001 or "immediateRender" in line:
+        return line
+    k = line.rfind("}", 0, m.start(1))
+    return line[:k] + ", immediateRender: false" + line[k:]
+
+
 def page(spec, cast, seconds, shape="full"):
     svg, js, chars, (vw, vh) = build(spec, cast, seconds, shape)
+    js = [_lazy(x) for x in js]
     return chars, f'''<!doctype html>
 <html lang="zh-CN">
   <head>
@@ -724,7 +1016,7 @@ def clip(spec, cast, seconds, out_mp4, cache_dir, shape="full"):
     """把一个卡通镜头渲染成视频，按内容缓存。失败抛异常（由调用方退回文字镜头）。"""
     seconds = round(max(1.0, float(seconds)), 2)
     used = {n: (cast or {}).get(n) for n in (str(a.get("who")) for a in (spec.get("actors") or []) if isinstance(a, dict))}
-    key = hashlib.md5(json.dumps([spec, used, seconds, shape, 4], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:14]
+    key = hashlib.md5(json.dumps([spec, used, seconds, shape, 7], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:14]
     os.makedirs(cache_dir, exist_ok=True)
     cached = os.path.join(cache_dir, f"toon-{key}.mp4")
     if not os.path.exists(cached):

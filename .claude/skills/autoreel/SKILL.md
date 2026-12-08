@@ -139,7 +139,7 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
   - `bg` 场景：courtyard 古代庭院 / temple 寺庙白墙 / mountain 山水 / river 河边 / field 田野 / palace 宫殿 / study 古代书房 / street 古代街市 / city 现代街道 / classroom 教室 / home 现代客厅 / sky 天空；`time`：day / dusk / night。
   - `actors` 最多 3 个：`at` / `to` 位置（left / center / right 或 0–1 的数，写了 `to` 就走过去），`face` 朝向，`do` 1–4 个动作按顺序平分这一段的时间：idle / talk / walk / run / point / wave / surprised / happy / think / nod / shake / paint / write / read / bow / sad / angry / sleep / carry / fight。`say` 是头旁边的对话气泡，不超过 10 个字，只写故事里的原话或关键一句。
   - `props` 最多 4 个：dragon / tree / stump / rabbit / rock / mountain / well / frog / book / scroll / sword / bowl / lantern / boat / horse / bird / sun / moon / cloud / table / drum / basket / fish / flower / snake / tiger / fox / ox / sheep / fence；`do`：appear / fly / fall / shake / grow / glow / run / hop，`when` 是动作开始的时间点（0–1），`size` 大小倍数。
-  - `camera`：push 缓慢推近（默认）/ pan 横移 / shake 晃动（打雷、吃惊）/ still。
+  - `camera`：auto（默认，自动分镜：全景开场，在吃惊、说话、画画、道具起飞这些关键时刻切近景再切回全景）/ push 只缓慢推近 / pan 横移 / shake 打雷（闪电、白闪、镜头抖动，在道具起飞时）/ still。
   - 动作要跟着 say 走：口播说「他提笔点上眼睛」，就让他 `paint`，龙在后半段 `fly`。开场也可以用卡通：顶层写 `"hook_toon": {…}`（写法同上，不用写 type），比文字开场更抓人。
   - 每个卡通镜头渲染约 20 秒；同样的镜头会用缓存。
 - 一期里画面类型要有变化，同一类型不要连用超过 2 条；没有素材密钥（见第 3 步）时，footage 会自动退回文字画面，不影响出片。
@@ -175,7 +175,7 @@ python3 $REPO/tools/make.py <id> $W/script.json --date <YYYY-MM-DD> --work $W
 python3 $REPO/tools/make.py <id> $W/script.json --date <YYYY-MM-DD> --work $W --push-only --notify
 ```
 
-- 第一条命令依次完成：配音（引擎按 `voice.provider` 选，并逐段检查有没有念清楚）、生成画面工程、渲染前检查、渲染、时长检查、抽检查帧。第二条推送到 `clip-<日期>-<id>`，并按 `notify` 配置发通知。还会生成 `$W/抖音文案.txt` 和 `$W/发布信息.json`（带竖横双封面、AI 声明和合集名）。
+- 第一条命令依次完成：配音（引擎按 `voice.provider` 选，并逐段检查有没有念清楚）、生成画面工程、渲染前检查、渲染、时长检查、抽检查帧。第二条推送到 `clip-<日期>-<id>`，并按 `notify` 配置发通知。还会生成 `$W/抖音文案.txt` 和 `$W/发布信息.json`（带竖横双封面、AI 声明和合集名）。封面版式自动换：有卡通镜头的期用卡通场景大图，其他期在「大字钩子」和「列表」之间轮换；结尾也一样，卡通期是主角出来招手说下期见，其他期在「回顾列表」「大问题」之间轮换，不用手动挑。
 - **很慢**：CosyVoice 在没有显卡的机器上一期要 10–20 分钟，渲染再要几分钟。你的命令有超时限制的话（例如 10 分钟），放到后台运行，等它结束再看输出。
 - **退回码 2 = 需要改稿**，原因写在输出和 `$W/结果.json` 的 `problems` 里，这时**还没有推送**。常见情况：
   - 「第 N 段可能没念清楚（〔〕处）」：是多音字读错就加 `{字|拼音}`；是句子太长、太绕就改成短句。
