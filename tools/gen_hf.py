@@ -292,12 +292,13 @@ def build(data, times, dur, proj, spoken):
     agenda = "".join(f'<li class="ag c{i}" id="ag{i}"><span class="num">{i + 1 if nb else "•"}</span><span class="agt">{E(it["title"].replace("|", ""))}</span></li>' for i, it in enumerate(items))
     follow_top = 580 + n * 104 + (n - 1) * 26 + 80
 
-    # 分镜：每段按 shot 渲染（文字 / 实拍素材 / 图表 / 地图 / 时间线 / 金句 / 你的素材），失败自动退回文字镜头
+    # 分镜：每段按 shot 渲染（文字 / 实拍素材 / 图表 / 地图 / 时间线 / 金句 / 你的素材 / 卡通），失败自动退回文字镜头
     ctx = SC.Ctx(proj, ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
+    ctx.cast = data.get("cast") or {}
     scenes, bgs, js, kinds = [], [], [], []
     if hookline:  # 开场垫实拍：稿子写了 hook_bg 就用它，否则借用第一个实拍镜头的关键词
         sh = [(it.get("shot") or {}) for it in items]
-        hq = data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") == "footage" or x.get("bg")), None)
+        hq = data.get("hook_toon") or data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))), None)
         hb, hj = SC.hook_bg(ctx, hq, 0, hook_end)
         if hb:
             bgs.append(hb); js.extend(hj)
@@ -599,6 +600,9 @@ def main():
     meta = {"title": f"{prefix}｜{head}"[:30], "desc": cap.rsplit("\n", 1)[0], "tags": tags[:5],
             "declaration": (CONFIG.get("publish") or {}).get("declaration", "内容由AI生成"), "collection": S.get("collection", S["name"]),
             "channel": S["id"], "format": fmt}
+    kinds_ = getattr(build, "kinds", None) or []
+    if kinds_:
+        meta["shots"] = list(kinds_)
     if fxinfo:
         meta["fx"] = {k: fxinfo[k] for k in ("caption", "mark", "transitions")}
     # 竖封面 3:4 + 横封面 4:3（JPEG，base64 内嵌在发布信息里，插件解出来上传）
