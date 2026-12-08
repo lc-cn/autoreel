@@ -102,7 +102,7 @@ def load(today):
                 pass
         rows.append({"hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
                      "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注",
-                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "m": met})
+                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "fx": h.get("fx"), "m": met})
     return rows
 
 
