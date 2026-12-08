@@ -1,4 +1,4 @@
-# 浏览器插件自动发布：extension/manifest.json 的版本号变了，就把 extension/ 打包成 zip 发一个 Release。
+# 浏览器插件自动发布：extension/manifest.json 的版本号变了（或这个工作流本身更新了），就把 extension/ 打包成 zip 发一个 Release。
 # 下载 zip 解压后，在 chrome://extensions 里「加载已解压的扩展程序」选中解压出来的文件夹即可；
 # 更新时用新文件夹替换旧的（放在同一位置），再点插件的「重新加载」，设置和登录状态会保留。
 name: 插件 Release
@@ -6,7 +6,7 @@ name: 插件 Release
 on:
   push:
     branches: [master, main]
-    paths: [extension/manifest.json]
+    paths: [extension/manifest.json, .github/workflows/extension-release.yml]
   workflow_dispatch:
 
 permissions:
