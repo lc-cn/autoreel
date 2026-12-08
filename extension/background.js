@@ -641,7 +641,7 @@ async function finishOrphan(tabId, msg) {
   await recordResult(ctx.platform, chs.find((s) => s.key === ctx.slot) || { key: ctx.slot, name: ctx.slot }, ctx.tag, ctx.job.meta, msg);
   await closeTab(tabId);
   await setCurrentJob(null);
-  await chrome.storage.session.set({ lock: 0, lockOwner: "" });
+  await chrome.storage.session.set({ lock: 0, lockOwner: "", lockId: "" });
 }
 
 const HELP = {
@@ -855,18 +855,32 @@ async function updateBadge() {
 // Chrome 会在后台脚本"闲置"约 30 秒后把它停掉；下载大视频时没有其他事件，可能被中途停掉。
 // 任务期间每 20 秒调用一次扩展接口并刷新锁的时间：后台保持活跃，锁超过 3 分钟没刷新就视为失效（不会一直卡住）。
 const LOCK_STALE_MS = 3 * 60000;
+// 一个任务最多占用这么久：心跳到点就停，3 分钟后锁自然过期，下一次定时检查接手。
+// 以前心跳没有上限，某一步卡住（页面不响应、等待永不返回）时锁会一直续期，
+// 发布、评论、作品数据采集全部停摆，直到重启 Chrome。
+const LOCK_MAX_MS = 60 * 60000;
 async function acquire(owner) {
   const { lock, lockOwner } = await chrome.storage.session.get(["lock", "lockOwner"]);
   if (lock && Date.now() - lock < LOCK_STALE_MS) return null;
   if (lock) await log(`上一个任务（${lockOwner || "未知"}）已中断，自动解除占用`);
-  await chrome.storage.session.set({ lock: Date.now(), lockOwner: owner });
-  const iv = setInterval(() => {
+  const id = `${owner}#${Date.now()}`;
+  const t0 = Date.now();
+  await chrome.storage.session.set({ lock: t0, lockOwner: owner, lockId: id });
+  const iv = setInterval(async () => {
     chrome.runtime.getPlatformInfo(() => {});
+    const { lockId } = await chrome.storage.session.get("lockId");
+    if (lockId !== id) return clearInterval(iv); // 锁已被接手
+    if (Date.now() - t0 > LOCK_MAX_MS) {
+      clearInterval(iv);
+      await log(`任务「${owner}」超过 ${LOCK_MAX_MS / 60000} 分钟还没结束，不再占用，后面的任务照常进行`);
+      return;
+    }
     chrome.storage.session.set({ lock: Date.now() });
   }, 20000);
   return async () => {
     clearInterval(iv);
-    await chrome.storage.session.set({ lock: 0, lockOwner: "" });
+    const { lockId } = await chrome.storage.session.get("lockId");
+    if (lockId === id) await chrome.storage.session.set({ lock: 0, lockOwner: "", lockId: "" }); // 只解自己的锁，不解开接手任务的锁
   };
 }
 
@@ -1143,6 +1157,8 @@ function rowsFromTable(pages) {
   return out;
 }
 
+// 页面只显示标题后半段时也认得出来；但太短的片段（例如「400」）会误认成别的作品，至少要 8 个字且含文字
+const partOfTitle = (nv) => nv.length >= 8 && /[\u4e00-\u9fa5A-Za-z]/.test(nv);
 // 在页面加载的数据里找标题对得上的作品：返回 [{title, metrics, raw}]，raw 只留数字字段
 function rowsFromJson(bodies, titles) {
   const found = new Map(), shapes = [];
@@ -1151,7 +1167,7 @@ function rowsFromJson(bodies, titles) {
     if (!o || typeof o !== "object" || depth > 8) return;
     if (Array.isArray(o)) return o.forEach((x) => visit(x, depth + 1));
     const strs = Object.values(o).filter((v) => typeof v === "string");
-    const hit = want.find(([, n]) => strs.some((v) => { const nv = normTitle(v); return nv && (nv === n || n.endsWith(nv) || nv.startsWith(n)); }));
+    const hit = want.find(([, n]) => strs.some((v) => { const nv = normTitle(v); return nv && (nv === n || nv.startsWith(n) || (partOfTitle(nv) && n.endsWith(nv))); }));
     if (hit) {
       const prev = found.get(hit[0]);
       const raw = prev ? prev.raw : {};
@@ -1196,80 +1212,83 @@ async function collectStats({ manual = false } = {}) {
     }
   };
   const result = { time: beijing().stamp };
+  const night = statsDue(); // 这次采集算哪一晚的
   try {
-    await setRunning({ slot: "作品数据", platform: "抖音", stage: "打开数据中心" });
-    const windowId = await workWindow();
-    const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: true });
-    tabId = tab.id;
-    await ensureDebugger(tabId);
-    chrome.debugger.onEvent.addListener(onEv);
-    await chrome.debugger.sendCommand({ tabId }, "Network.enable", { maxResourceBufferSize: 8e6, maxTotalBufferSize: 6e7 });
-    await chrome.tabs.update(tabId, { url: STATS_URL });
-    await sleepMs(15000);
-    const cur = await chrome.tabs.get(tabId);
-    if (!/creator-micro/.test(cur.url || "")) {
-      await setLogin("douyin", false);
-      result.error = "抖音登录已失效，没能打开数据中心";
-      await notify("login", "抖音登录已失效", "作品数据没采集到。点「扫码登录」用 App 扫码即可。", { login: "douyin" }, { platform: "douyin" });
+    return await within((async () => {
+      await setRunning({ slot: "作品数据", platform: "抖音", stage: "打开数据中心" });
+      const windowId = await workWindow();
+      const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: true });
+      tabId = tab.id;
+      await ensureDebugger(tabId);
+      chrome.debugger.onEvent.addListener(onEv);
+      await chrome.debugger.sendCommand({ tabId }, "Network.enable", { maxResourceBufferSize: 8e6, maxTotalBufferSize: 6e7 });
+      await chrome.tabs.update(tabId, { url: STATS_URL });
+      await sleepMs(15000);
+      const cur = await chrome.tabs.get(tabId);
+      if (!/creator-micro/.test(cur.url || "")) {
+        await setLogin("douyin", false);
+        result.error = "抖音登录已失效，没能打开数据中心";
+        await notify("login", "抖音登录已失效", "作品数据没采集到。点「扫码登录」用 App 扫码即可。", { login: "douyin" }, { platform: "douyin" });
+        return result;
+      }
+      const pages = [];
+      for (let i = 0; i < 8; i++) {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: readStatsPage, args: [i < 7] });
+        pages.push(r && r.result);
+        if (!r || !r.result || !r.result.hasNext) break;
+        await sleepMs(3500);
+      }
+      // 作品管理页：点赞、评论、分享（数据中心的作品分析里没有这些）；往下滚几次加载更多作品
+      await setRunning({ slot: "作品数据", platform: "抖音", stage: "读取作品管理" });
+      await chrome.tabs.update(tabId, { url: MANAGE_URL });
+      await sleepMs(12000);
+      for (let i = 0; i < 6; i++) {
+        await chrome.scripting.executeScript({ target: { tabId }, func: () => { const el = [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(e).overflowY)).sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || document.scrollingElement; el.scrollTop = el.scrollHeight; } }).catch(() => {});
+        await sleepMs(2500);
+      }
+      // 发布记录里的标题：用来在页面数据里认出我们的作品
+      const hist = (await repoText("history/发布记录.jsonl")).text.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+      const titles = [...new Set(hist.map((h) => h.title).filter(Boolean))];
+      let rows = rowsFromTable(pages).filter((r) => r.title);
+      let source = "表格";
+      const fromJson = rowsFromJson(bodies, titles);
+      if (!rows.some((r) => Object.values(r.metrics).some((v) => v != null))) {
+        rows = fromJson.rows;
+        source = "页面数据";
+      } else { // 表格为主，页面数据里多出来的指标补进去
+        const byT = new Map(fromJson.rows.map((r) => [normTitle(r.title), r]));
+        for (const r of rows) { const j = byT.get(normTitle(r.title)); if (j) { for (const [k, v] of Object.entries(j.metrics)) if (r.metrics[k] == null) r.metrics[k] = v; r.raw = j.raw; } }
+      }
+      result.n = rows.length;
+      result.source = rows.length ? source : "";
+      if (rows.length) {
+        const cur = await repoText(STATS_FILE);
+        const map = new Map();
+        for (const l of cur.text.split("\n")) {
+          try { const o = JSON.parse(l); map.set(normTitle(o.title), o); } catch (_) {}
+        }
+        for (const r of rows) {
+          const old = map.get(normTitle(r.title)) || {};
+          const metrics = { ...(old.metrics || {}) };
+          for (const [k, v] of Object.entries(r.metrics || {})) if (v != null) metrics[k] = v;
+          map.set(normTitle(r.title), { title: r.title, published: r.published || old.published || "", collected: result.time, source, metrics, ...(r.raw ? { raw: r.raw } : { cells: r.cells }) });
+        }
+        const text = [...map.values()].map((o) => JSON.stringify(o)).join("\n") + "\n";
+        await repoPut(STATS_FILE, text, `插件：作品数据 ${rows.length} 条`, cur.sha);
+      }
+      // 诊断信息：第一次采集，或者什么都没读到时写一份，方便对照页面结构修正读法
+      const { statsDiagDone } = await chrome.storage.local.get("statsDiagDone");
+      if (!rows.length || !statsDiagDone || manual) {
+        const diag = { time: result.time, url: cur.url, result: { n: rows.length, source },
+          table: pages.filter(Boolean).map((p) => ({ headers: p.headers, rows: p.rows.length, firstRow: p.rows[0] || [], tables: p.tables, hasNext: p.hasNext })),
+          labels: (pages[0] || {}).labels || [], jsonPaths: [...new Set(seen.map((x) => x.path))].slice(0, 80), matchedShapes: fromJson.shapes, knownTitles: titles.length };
+        const d = await repoText(STATS_DIAG);
+        await repoPut(STATS_DIAG, JSON.stringify(diag, null, 1) + "\n", "插件：作品数据采集诊断", d.sha);
+        await chrome.storage.local.set({ statsDiagDone: true });
+      }
+      await log(rows.length ? `作品数据已采集 ${rows.length} 条（来自${source}），写进仓库 ${STATS_FILE}` : `作品数据没读到（页面结构可能不同），诊断信息已写进仓库 ${STATS_DIAG}`);
       return result;
-    }
-    const pages = [];
-    for (let i = 0; i < 8; i++) {
-      const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: readStatsPage, args: [i < 7] });
-      pages.push(r && r.result);
-      if (!r || !r.result || !r.result.hasNext) break;
-      await sleepMs(3500);
-    }
-    // 作品管理页：点赞、评论、分享（数据中心的作品分析里没有这些）；往下滚几次加载更多作品
-    await setRunning({ slot: "作品数据", platform: "抖音", stage: "读取作品管理" });
-    await chrome.tabs.update(tabId, { url: MANAGE_URL });
-    await sleepMs(12000);
-    for (let i = 0; i < 6; i++) {
-      await chrome.scripting.executeScript({ target: { tabId }, func: () => { const el = [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(e).overflowY)).sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || document.scrollingElement; el.scrollTop = el.scrollHeight; } }).catch(() => {});
-      await sleepMs(2500);
-    }
-    // 发布记录里的标题：用来在页面数据里认出我们的作品
-    const hist = (await repoText("history/发布记录.jsonl")).text.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
-    const titles = [...new Set(hist.map((h) => h.title).filter(Boolean))];
-    let rows = rowsFromTable(pages).filter((r) => r.title);
-    let source = "表格";
-    const fromJson = rowsFromJson(bodies, titles);
-    if (!rows.some((r) => Object.values(r.metrics).some((v) => v != null))) {
-      rows = fromJson.rows;
-      source = "页面数据";
-    } else { // 表格为主，页面数据里多出来的指标补进去
-      const byT = new Map(fromJson.rows.map((r) => [normTitle(r.title), r]));
-      for (const r of rows) { const j = byT.get(normTitle(r.title)); if (j) { for (const [k, v] of Object.entries(j.metrics)) if (r.metrics[k] == null) r.metrics[k] = v; r.raw = j.raw; } }
-    }
-    result.n = rows.length;
-    result.source = rows.length ? source : "";
-    if (rows.length) {
-      const cur = await repoText(STATS_FILE);
-      const map = new Map();
-      for (const l of cur.text.split("\n")) {
-        try { const o = JSON.parse(l); map.set(normTitle(o.title), o); } catch (_) {}
-      }
-      for (const r of rows) {
-        const old = map.get(normTitle(r.title)) || {};
-        const metrics = { ...(old.metrics || {}) };
-        for (const [k, v] of Object.entries(r.metrics || {})) if (v != null) metrics[k] = v;
-        map.set(normTitle(r.title), { title: r.title, published: r.published || old.published || "", collected: result.time, source, metrics, ...(r.raw ? { raw: r.raw } : { cells: r.cells }) });
-      }
-      const text = [...map.values()].map((o) => JSON.stringify(o)).join("\n") + "\n";
-      await repoPut(STATS_FILE, text, `插件：作品数据 ${rows.length} 条`, cur.sha);
-    }
-    // 诊断信息：第一次采集，或者什么都没读到时写一份，方便对照页面结构修正读法
-    const { statsDiagDone } = await chrome.storage.local.get("statsDiagDone");
-    if (!rows.length || !statsDiagDone || manual) {
-      const diag = { time: result.time, url: cur.url, result: { n: rows.length, source },
-        table: pages.filter(Boolean).map((p) => ({ headers: p.headers, rows: p.rows.length, firstRow: p.rows[0] || [], tables: p.tables, hasNext: p.hasNext })),
-        labels: (pages[0] || {}).labels || [], jsonPaths: [...new Set(seen.map((x) => x.path))].slice(0, 80), matchedShapes: fromJson.shapes, knownTitles: titles.length };
-      const d = await repoText(STATS_DIAG);
-      await repoPut(STATS_DIAG, JSON.stringify(diag, null, 1) + "\n", "插件：作品数据采集诊断", d.sha);
-      await chrome.storage.local.set({ statsDiagDone: true });
-    }
-    await log(rows.length ? `作品数据已采集 ${rows.length} 条（来自${source}），写进仓库 ${STATS_FILE}` : `作品数据没读到（页面结构可能不同），诊断信息已写进仓库 ${STATS_DIAG}`);
-    return result;
+    })(), STATS_TIMEOUT_MS, "采集作品数据");
   } catch (e) {
     result.error = String(e.message || e);
     await log(`采集作品数据出错：${result.error}`);
@@ -1277,18 +1296,36 @@ async function collectStats({ manual = false } = {}) {
   } finally {
     chrome.debugger.onEvent.removeListener(onEv);
     if (tabId) await closeTab(tabId);
-    await chrome.storage.local.set({ statsLast: result, ...(result.error ? {} : { statsDate: beijing().date }) });
+    // 成功：记下这一晚已采集（白天手动采集算昨晚的，不会让今晚的定时采集跳过）；失败：半小时后再试
+    await chrome.storage.local.set({ statsLast: result, ...(result.error ? { statsFailAt: Date.now() } : { statsDate: night, statsFailAt: 0 }) });
     await setRunning(null);
     await release();
   }
 }
+// 每晚 23:10 以后采集一次。以前只有 23:10–23:59 这一个窗口，这段时间里电脑睡着、Chrome 关着、
+// 插件被别的任务占着或者采集出错，这一晚就丢了（12-06 就是这样）；现在错过的那一晚第二天打开浏览器后补采。
+const STATS_AT = "23:10";
+const STATS_RETRY_MS = 30 * 60000; // 出错后隔半小时再试，避免登录失效时每 5 分钟提醒一次
+const STATS_TIMEOUT_MS = 10 * 60000; // 正常一两分钟；卡住就放弃，不占着锁
+// 到现在为止应该采集过的那一晚：23:10 以后是今晚，之前是昨晚
+function statsDue(now = new Date()) {
+  const { date, hm } = beijing(now);
+  return hm >= STATS_AT ? date : beijing(new Date(now.getTime() - 86400e3)).date;
+}
+function within(p, ms, what) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => (t = setTimeout(() => rej(new Error(`${what}超过 ${Math.round(ms / 60000)} 分钟没有完成`)), ms)))]).finally(() => clearTimeout(t));
+}
 async function maybeCollectStats() {
   const s = await getSettings();
   if (s.paused || s.statsCollect === false) return;
-  const { date, hm } = beijing();
-  if (hm < "23:10") return;
-  const { statsDate } = await chrome.storage.local.get("statsDate");
-  if (statsDate === date) return;
+  const { hm } = beijing();
+  const { statsDate, statsFailAt = 0 } = await chrome.storage.local.get(["statsDate", "statsFailAt"]);
+  if (!statsDate && hm < STATS_AT) return; // 从没采集过：等到当晚再开始
+  const due = statsDue();
+  if (statsDate && statsDate >= due) return;
+  if (Date.now() - statsFailAt < STATS_RETRY_MS) return;
+  if (statsDate && statsDate < due && hm < STATS_AT) await log(`${due} 晚上的作品数据没采集到，现在补采`);
   await collectStats();
 }
 
@@ -1415,9 +1452,11 @@ chrome.runtime.onStartup.addListener(() => {
 })();
 chrome.alarms.onAlarm.addListener((a) => {
   updateBadge();
-  if (a.name === "tick") tick().then(() => maybeComment()).then(() => maybeCollectStats()).catch(() => {});
+  // 三件事各自兜底：前面出错不影响后面（以前发布出错会连带当晚不采集）
+  const safe = (f, what) => () => f().catch((e) => log(`${what}出错：${String((e && e.message) || e)}`).catch(() => {}));
+  if (a.name === "tick") tick().catch(() => {}).then(safe(maybeComment, "发互动评论")).then(safe(maybeCollectStats, "采集作品数据"));
   if (a.name === "keepalive") keepAlive();
 });
 
 // 供自动化测试调用（不影响正常使用）
-self.__kb = { liveJobs, maybeComment, commentOnPage, collectStats, rowsFromTable, rowsFromJson, parseNum, metricsFromRaw, tick, publishOne, keepAlive, fetchPackage, recordResult, beijing, idbPut, newChannel, startLogin, accountFor, targets, detectIdentity, checkIdentity, getChannels, alreadyPublished };
+self.__kb = { statsDue, maybeCollectStats, acquire, liveJobs, maybeComment, commentOnPage, collectStats, rowsFromTable, rowsFromJson, parseNum, metricsFromRaw, tick, publishOne, keepAlive, fetchPackage, recordResult, beijing, idbPut, newChannel, startLogin, accountFor, targets, detectIdentity, checkIdentity, getChannels, alreadyPublished };
