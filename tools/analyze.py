@@ -100,7 +100,8 @@ def load(today):
                 hour = int(at.split(":")[0]) if at else None
             except Exception:
                 pass
-        rows.append({"hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
+        sv = (r.get("raw") or {}).get("status_value")  # 抖音作品状态：102 = 正常公开；其他值（如 144）= 没进推荐/审核或限流，播放全是 0，不能当作品表现算
+        rows.append({"abnormal": sv is not None and sv != 102, "status_value": sv, "hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
                      "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注",
                      "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "fx": h.get("fx"), "m": met})
     return rows
@@ -185,7 +186,9 @@ def main():
     a = sys.argv[1:]
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
     settled = (today - datetime.timedelta(days=SETTLE_DAYS)).isoformat()
-    rows = [r for r in load(today) if r["date"] <= settled]
+    allrows = [r for r in load(today) if r["date"] <= settled]
+    bad = [r for r in allrows if r["abnormal"]]
+    rows = [r for r in allrows if not r["abnormal"]]
     d7, d14, d28 = [(today - datetime.timedelta(days=n + SETTLE_DAYS)).isoformat() for n in (7, 14, 28)]
     week = [r for r in rows if r["date"] > d7]
     prev = [r for r in rows if d14 < r["date"] <= d7]
@@ -195,6 +198,9 @@ def main():
     md = [f"# 自影 · 数据周报 {today}\n",
           f"数据：{len(rows)} 期（只算发布满 {SETTLE_DAYS} 天的；比例和时长按播放量加权）。本周 = {d7[5:]} 之后发布的，上周 = {d14[5:]}～{d7[5:]}；形式和钩子对比用最近 28 天。"
           f"「可信」= 两组都至少 {MIN_N} 期且 2 秒跳出率差至少 {GAP:.0f} 个百分点。留存分 = 5秒完播率 − 2秒跳出率，越高越好。\n"]
+    if bad:
+        md.append(f"\n## 状态异常的作品（{len(bad)} 期，已从下面所有统计里剔除）\n\n抖音返回的作品状态不是「正常公开」（status_value ≠ 102），一般是审核没过、被限流或仅自己可见。请在抖音创作者中心「作品管理」里看这几条的状态和原因。\n\n"
+                  + "".join(f"- {r['date'][5:]} {r['name']}（状态 {r['status_value']}）· 播放 {fmt('plays', r['m'].get('plays'))}：{str(r['title']).split('｜')[-1]}\n" for r in bad) + "\n")
     md.append("## 各频道：本周 vs 上周\n")
     g = []
     for c in chans:
