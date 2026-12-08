@@ -186,7 +186,7 @@ def main():
         print("① 配音、生成画面工程……（CosyVoice 较慢，请耐心等待）", flush=True)
         r = sh([sys.executable, os.path.join(HERE, "gen_hf.py"), "script.json", "proj"], cwd=W)
         log = r.stdout + r.stderr
-        print("\n".join(l for l in log.splitlines() if re.match(r"(配音|分镜|提醒|工程|抖音文案|清晰度)", l.strip())))
+        print("\n".join(l for l in log.splitlines() if re.match(r"(配音|分镜|效果|提醒|工程|抖音文案|清晰度)", l.strip())))
         for l in log.splitlines():
             if l.startswith("提醒："):
                 (res["problems"] if ("没念清楚" in l or "请把 say 删短" in l or "多出了" in l) else res["warnings"]).append(l[3:])

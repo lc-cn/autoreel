@@ -542,6 +542,14 @@ def main():
     os.makedirs(f"{proj}/assets", exist_ok=True)
     sf.write(f"{proj}/assets/voice.wav", audio, sr)
     build(data, times, dur, proj, lines)
+    fxinfo = {}
+    try:  # 效果层：字幕风格、关键词标注、数字滚轮、段落转场（见 fx.py）
+        import fx
+        fxinfo = fx.apply(proj, S, data, times, fmt)
+        if fxinfo:
+            print("效果：" + fxinfo["desc"])
+    except Exception as e:
+        print(f"提醒：效果层没加上，用原样（{e!r}）")
     if data.get("follow_cue") and len(data["items"]) >= 2:  # 中段关注提示（对照实验，见 cues.py）
         import cues
         at = max(1.0, times[2][0] - 0.2)
@@ -591,6 +599,8 @@ def main():
     meta = {"title": f"{prefix}｜{head}"[:30], "desc": cap.rsplit("\n", 1)[0], "tags": tags[:5],
             "declaration": (CONFIG.get("publish") or {}).get("declaration", "内容由AI生成"), "collection": S.get("collection", S["name"]),
             "channel": S["id"], "format": fmt}
+    if fxinfo:
+        meta["fx"] = {k: fxinfo[k] for k in ("caption", "mark", "transitions")}
     # 竖封面 3:4 + 横封面 4:3（JPEG，base64 内嵌在发布信息里，插件解出来上传）
     try:
         from make_cover import covers
