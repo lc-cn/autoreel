@@ -1,4 +1,5 @@
-"""热点快报封面：竖封面 3:4（1080×1440）和横封面 4:3（1440×1080），配色与视频一致。
+"""封面：竖封面 3:4（1080×1440）和横封面 4:3（1440×1080），配色与视频一致。
+版式：list 分段列表 / hook 大字钩子（按日期轮换）；卡通期用 scene：故事画面铺满 + 大字钩子。
 用法（单独测试）：python3 make_cover.py today.json 输出目录
 """
 import base64
@@ -166,10 +167,115 @@ def b64jpeg(img):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def covers(data, color_of, S=None):
-    """返回 {"portrait": base64, "landscape": base64}（JPEG）。"""
-    return {"portrait": b64jpeg(render(data, 1080, 1440, color_of, S)),
-            "landscape": b64jpeg(render(data, 1440, 1080, color_of, S))}
+def _hook_lines(data, n=9):
+    t = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", str(data.get("hook") or data.get("headline") or data.get("topic") or "")).strip()
+    return [x for x in t.split("|") if x] if "|" in t else _split_hook(t, n)
+
+
+def _draw_hook(d, lines, x0, y, max_w, size, center=False, shadow=True):
+    """大字钩子：**…** 黄色，其余白色，粗描边。返回写完后的 y。"""
+    plain = [re.sub(r"\*\*", "", x) for x in lines]
+    f = _f(max(40, min(size, int(max_w / max(1, max(len(x) for x in plain))))))
+    for ln, pl in zip(lines, plain):
+        x, on = (x0 + (max_w - d.textlength(pl, font=f)) / 2) if center else x0, False
+        for part in re.split(r"(\*\*)", ln):
+            if part == "**":
+                on = not on
+                continue
+            d.text((x, y), part, font=f, fill=(255, 216, 74) if on else "white", stroke_width=max(4, f.size // 14), stroke_fill=(20, 12, 8))
+            x += d.textlength(part, font=f)
+        y += int(f.size * 1.2)
+    return y
+
+
+def render_scene_img(w, h, still):
+    """从 1080×1920 的卡通画面里裁出人物所在的中下部，缩放到 w×h。"""
+    sw, sh = still.size
+    k = max(w / sw, h / (sh * 0.62))
+    img = still.resize((int(sw * k), int(sh * k)), Image.LANCZOS)
+    cy = int(img.height * 0.6)
+    top = max(0, min(img.height - h, cy - int(h * 0.55)))
+    left = (img.width - w) // 2
+    return img.crop((left, top, left + w, top + h)).convert("RGB")
+
+
+def render_scene(data, w, h, still, S):
+    """卡通期封面：故事画面铺满，下方压暗放大字钩子，左上角频道名。横版：左边画面，右边大字。"""
+    if w > h:
+        left = render_scene_img(w * 56 // 100, h, still)
+        img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", ["#5b7cff", "#ff5fa2"])[:2]])
+        img.paste(left, (0, 0))
+        d = ImageDraw.Draw(img, "RGBA")
+        x0, pad = left.width + int(w * 0.04), int(w * 0.04)
+        nf = _f(int(h * 0.05))
+        d.rounded_rectangle((x0, pad, x0 + d.textlength(S["name"], font=nf) + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", "#ff4646")) + (235,))
+        d.text((x0 + 24, pad + 12), S["name"], font=nf, fill=(20, 12, 8))
+        lines = _hook_lines(data, 6)
+        fs = int(h * 0.12)
+        _draw_hook(d, lines, x0, (h - int(fs * 1.2) * len(lines)) // 2, w - x0 - pad, fs)
+        return img
+    img = render_scene_img(w, h, still)
+    shade = Image.new("RGB", (w, h), (12, 8, 6))
+    mask = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(max(0, v - 110) * 1.6))
+    img = Image.composite(shade, img, mask)
+    d = ImageDraw.Draw(img, "RGBA")
+    pad = int(w * 0.06)
+    nf = _f(int(min(w, h) * 0.05))
+    name = S["name"]
+    tw = d.textlength(name, font=nf)
+    d.rounded_rectangle((pad, pad, pad + tw + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", "#ff4646")) + (235,))
+    d.text((pad + 24, pad + 12), name, font=nf, fill=(20, 12, 8))
+    lines = _hook_lines(data, 9 if w < h else 12)
+    fs = int(min(w, h) * (0.11 if w < h else 0.1))
+    y = h - int(h * 0.06) - int(fs * 1.2) * len(lines)
+    _draw_hook(d, lines, pad, y, w - 2 * pad, fs)
+    return img
+
+
+def render_hook(data, w, h, color_of, S):
+    """大字封面：渐变底上只放钩子句，字号尽量大，下方一排分段标签。"""
+    img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", ["#5b7cff", "#ff5fa2"])[:2]])
+    d = ImageDraw.Draw(img, "RGBA")
+    pad = int(w * 0.08)
+    nf = _f(int(min(w, h) * 0.045))
+    d.text((pad, pad), S["name"], font=nf, fill=(255, 255, 255, 220))
+    d.rounded_rectangle((pad, pad + nf.size + 18, pad + 90, pad + nf.size + 30), 6, fill=_hex(S.get("mark", "#ff4646")))
+    lines = _hook_lines(data, 6 if w < h else 9)
+    fs = int(min(w, h) * 0.16)
+    block = int(fs * 1.2) * len(lines)
+    _draw_hook(d, lines, pad, (h - block) // 2 - int(h * 0.03), w - 2 * pad, fs)
+    x, y = pad, h - pad - int(min(w, h) * 0.06)
+    tf = _f(int(min(w, h) * 0.034))
+    for i, it in enumerate(data["items"][:4]):
+        t = it.get("title", "").replace("|", "")[:8]
+        tl = d.textlength(t, font=tf)
+        if x + tl + 40 > w - pad:
+            break
+        d.rounded_rectangle((x, y, x + tl + 36, y + tf.size + 24), 999, fill=_hex(color_of(it.get("tag", ""), i)) + (235,))
+        d.text((x + 18, y + 10), t, font=tf, fill=(20, 20, 40))
+        x += tl + 52
+    return img
+
+
+STYLES = ("list", "hook")
+
+
+def pick_style(data, S, has_still):
+    """封面版式：有卡通画面用 scene；否则按频道 + 日期在 list / hook 之间轮换，同一期两种比例用同一种。"""
+    if has_still:
+        return "scene"
+    import hashlib
+    h = int(hashlib.md5(f"{S.get('id', '')}|{data.get('date', '')}|{data.get('topic', '')}".encode()).hexdigest(), 16)
+    return STYLES[h % len(STYLES)]
+
+
+def covers(data, color_of, S=None, still=None):
+    """返回 {"portrait": base64, "landscape": base64, "style": 版式}（JPEG）。still：卡通期的一帧画面（PIL Image）。"""
+    S = S or {"name": "热点快报", "slogan": "一分钟看懂天下事", "stops": STOPS, "mark": "#ff4646"}
+    style = pick_style(data, S, still is not None)
+    fn = {"scene": lambda w, h: render_scene(data, w, h, still, S), "hook": lambda w, h: render_hook(data, w, h, color_of, S),
+          "list": lambda w, h: render(data, w, h, color_of, S)}[style]
+    return {"portrait": b64jpeg(fn(1080, 1440)), "landscape": b64jpeg(fn(1440, 1080)), "style": style}
 
 
 if __name__ == "__main__":

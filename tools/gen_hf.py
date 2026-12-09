@@ -2,7 +2,7 @@
 用法: python3 gen_hf.py <script.json> <工程目录>
 稿子里的 channel 字段决定用哪个频道（channels/<id>/channel.json）；配音方案见 autoreel.config.json 的 voice。
 """
-import sys, os, json, re, html, shutil
+import sys, os, json, re, html, shutil, subprocess, hashlib
 import soundfile as sf
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -197,13 +197,13 @@ def ask_options(data):
     return o[:2] if len(o) >= 2 else []
 
 
-def ask_html(data, follow_top):
-    """结尾的互动问题；有二选一选项时显示 A / B 两个大按钮，方便观众直接评论「A」「B」。"""
+def ask_html(data, follow_top, top=None):
+    """结尾的互动问题；有二选一选项时显示 A / B 两个大按钮，方便观众直接评论「A」「B」。top：大问题版式放在上方。"""
     if not data.get("ask"):
         return ""
     opts = ask_options(data)
     btns = "".join(f'<span class="opt o{k}"><b>{"AB"[k]}</b>{E(x)}</span>' for k, x in enumerate(opts))
-    return (f'<div id="ask" style="top:{follow_top + 140}px">💬 {E(tts.display_text(data["ask"]))}'
+    return (f'<div id="ask"{" class=\"big\"" if top else ""} style="top:{top if top else follow_top + 140}px">💬 {E(tts.display_text(data["ask"]))}'
             + (f'<div class="opts">{btns}</div><div class="hint">评论区打 A 或 B</div>' if opts else "") + "</div>")
 
 
@@ -292,12 +292,13 @@ def build(data, times, dur, proj, spoken):
     agenda = "".join(f'<li class="ag c{i}" id="ag{i}"><span class="num">{i + 1 if nb else "•"}</span><span class="agt">{E(it["title"].replace("|", ""))}</span></li>' for i, it in enumerate(items))
     follow_top = 580 + n * 104 + (n - 1) * 26 + 80
 
-    # 分镜：每段按 shot 渲染（文字 / 实拍素材 / 图表 / 地图 / 时间线 / 金句 / 你的素材），失败自动退回文字镜头
+    # 分镜：每段按 shot 渲染（文字 / 实拍素材 / 图表 / 地图 / 时间线 / 金句 / 你的素材 / 卡通），失败自动退回文字镜头
     ctx = SC.Ctx(proj, ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
+    ctx.cast = data.get("cast") or {}
     scenes, bgs, js, kinds = [], [], [], []
     if hookline:  # 开场垫实拍：稿子写了 hook_bg 就用它，否则借用第一个实拍镜头的关键词
         sh = [(it.get("shot") or {}) for it in items]
-        hq = data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") == "footage" or x.get("bg")), None)
+        hq = data.get("hook_toon") or data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))), None)
         hb, hj = SC.hook_bg(ctx, hq, 0, hook_end)
         if hb:
             bgs.append(hb); js.extend(hj)
@@ -351,7 +352,29 @@ def build(data, times, dur, proj, spoken):
             js.append(f'tl.fromTo("#ask .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(out_start + 0.6)});')
     build.events = events
 
-    recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span>{E(it["title"].replace("|", ""))}</div>' for i, it in enumerate(items))
+    # 结尾版式：卡通期让主角出来招手、鞠躬说「明天见」；其他期在「回顾列表」「大问题」之间按日期轮换
+    toon_shots = ([data["hook_toon"]] if isinstance(data.get("hook_toon"), dict) else []) + [it["shot"] for it in items if (it.get("shot") or {}).get("type") == "toon"]
+    outro_style = "toon" if toon_shots and any(u.get("toon") for u in ctx.used) else ("recap", "ask")[int(hashlib.md5(f"{S['id']}|{data['date']}|{data.get('topic', '')}".encode()).hexdigest(), 16) % 2]
+    outro_bg = ""
+    if outro_style == "toon":
+        last = toon_shots[-1]
+        who = next((a.get("who") for sh in toon_shots for a in (sh.get("actors") or []) if a.get("who")), None)
+        spec = {"bg": last.get("bg"), "time": last.get("time"), "camera": "push",
+                "actors": [{"who": who, "at": "center", "do": ["wave", "bow"], "say": "明天见！" if data.get("next") else "下期见！"}]}
+        src = ctx.footage("o", spec, dur - out_start) if who else None
+        if src:
+            outro_bg = (f'<div class="bgw" id="so-bgw"><video id="so-bgv" class="clip bgv toonv" src="{src}" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="1" muted playsinline></video></div>'
+                        f'<div id="so-veil" class="clip veil toonhook" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="1"></div>')
+            ctx.text("明天见！下期见！")
+        else:
+            outro_style = "recap"
+    build.outro_style = outro_style
+    if outro_style == "recap":
+        recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span>{E(it["title"].replace("|", ""))}</div>' for i, it in enumerate(items))
+    else:  # 大问题 / 卡通：不列回顾，互动问题放大放到上方，关注按钮放在下方
+        recap = ""
+        follow_top = 1420
+    ask_top = {"toon": 400, "ask": 520}.get(outro_style)  # 卡通结尾把问题卡上移，给人物的「下期见」气泡留位置
     js.append(f'''
       tl.fromTo("#outro .rc", {{x: -80, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out", stagger: 0.08}}, {T(out_start)});
       tl.fromTo("#follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.2)"}}, {T(out_start + 0.5)});''')
@@ -411,6 +434,8 @@ def build(data, times, dur, proj, spoken):
       #ask .opt {{ flex: 1; display: flex; align-items: center; gap: 14px; font-size: 44px; padding: 14px 20px; border-radius: 18px; background: rgba(255,255,255,0.16); }}
       #ask .opt b {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1a2e; font-size: 38px; flex: none; }}
       #ask .opt.o1 b {{ background: #5ee0ff; }}
+      #ask.big {{ font-size: 64px; line-height: 1.25; padding: 30px 34px; border-radius: 32px; background: rgba(10,8,20,0.55); }}
+      #ask.big .opt {{ font-size: 52px; padding: 18px 22px; background: rgba(255,255,255,0.2); }}
       #ask .hint {{ font-size: 30px; color: rgba(255,255,255,0.75); margin-top: 12px; font-weight: 600; }}
       #ask {{ position: absolute; left: 80px; right: 180px; font-size: 46px; font-weight: 800; color: #fff; line-height: 1.3;
               background: rgba(0,0,0,0.28); border-radius: 22px; padding: 22px 28px; }}
@@ -453,7 +478,7 @@ def build(data, times, dur, proj, spoken):
         <div class="glow" id="glowC"></div><div class="glow" id="glowD"></div><div id="shade"></div><div id="grid"></div>
         <div id="deco" data-layout-ignore>{S["deco"]}</div>
       </div>
-      {"".join(bgs)}
+      {"".join(bgs)}{outro_bg}
       <div id="ailabel" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="4">内容由AI生成</div>
       <div id="head" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="1">
         <div class="mark"></div><div><h1>{S["name"]}</h1><div class="date">{E(data["date"])} · {E(S["slogan"])}</div></div>
@@ -468,7 +493,7 @@ def build(data, times, dur, proj, spoken):
       <div id="src" class="clip" data-start="{T(starts[0])}" data-duration="{T(out_start - starts[0])}" data-track-index="3">{S["src"]}</div>
       <div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="2">
         <div id="recap">{recap}</div>
-        {ask_html(data, follow_top)}
+        {ask_html(data, follow_top, ask_top)}
         <div id="follow" style="top:{follow_top}px">关注我 · {E(follow_text(S))}</div>
       </div>
       {"".join(caps)}
@@ -599,12 +624,31 @@ def main():
     meta = {"title": f"{prefix}｜{head}"[:30], "desc": cap.rsplit("\n", 1)[0], "tags": tags[:5],
             "declaration": (CONFIG.get("publish") or {}).get("declaration", "内容由AI生成"), "collection": S.get("collection", S["name"]),
             "channel": S["id"], "format": fmt}
+    if getattr(build, "outro_style", None):
+        meta["outro"] = build.outro_style
+    kinds_ = getattr(build, "kinds", None) or []
+    if kinds_:
+        meta["shots"] = list(kinds_)
     if fxinfo:
         meta["fx"] = {k: fxinfo[k] for k in ("caption", "mark", "transitions")}
     # 竖封面 3:4 + 横封面 4:3（JPEG，base64 内嵌在发布信息里，插件解出来上传）
     try:
         from make_cover import covers
-        meta["covers"] = covers(data, color, S)
+        still = None
+        toons = [u for u in (ctx.used if ctx else []) if u.get("toon")]
+        if toons:  # 卡通期：从开场（没有就第一个）卡通镜头的后半段抽一帧做封面
+            src = os.path.join(proj, next((u for u in toons if u["where"] == "开场"), toons[0])["file"])
+            frame = os.path.join(proj, "cover_still.png")
+            try:
+                d_ = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip() or 2)
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{d_ * 0.62:.2f}", "-i", src, "-frames:v", "1", frame], check=True)
+                from PIL import Image
+                still = Image.open(frame).convert("RGB")
+            except Exception as e:
+                print(f"提醒：卡通封面抽帧失败，用普通封面（{e}）")
+        cv = covers(data, color, S, still)
+        meta["cover"] = cv.pop("style")
+        meta["covers"] = cv
     except Exception as e:
         print(f"封面生成失败（不影响视频，抖音会用默认封面）：{e!r}")
     json.dump(meta, open(os.path.join(os.path.dirname(cap_path), "发布信息.json"), "w"), ensure_ascii=False, indent=1)

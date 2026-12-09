@@ -123,6 +123,7 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 | `timeline` | 讲来龙去脉、历史节点 | `{"type":"timeline","events":[{"year":"1954","text":"首次试飞"},{"year":"1958","text":"恢复运营"}]}` |
 | `quote` | 一句值得记住的话、结论、原话 | `{"type":"quote","text":"慢就是快","highlight":"快"}` |
 | `asset` | 用户提供的图片或视频 | `{"type":"asset","file":"inputs/haowu/cup.jpg"}` |
+| `toon` | 讲故事：有人物、有场景、有动作的情节（成语故事、寓言、历史小故事、生活小场景） | `{"type":"toon","bg":"temple","actors":[{"who":"张僧繇","at":"left","do":["paint","talk"],"say":"会飞走的"}],"props":[{"what":"dragon","at":"center","do":"fly","when":0.5}]}` |
 | `text` | 以上都不合适 | `{"type":"text"}` 或不写 |
 
 规则：
@@ -133,6 +134,14 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 - **timeline** 2–5 个节点，`text` 每个不超过 10 个字。
 - **quote** 的 `text` 不超过 40 个字；是名人原话就必须能在来源里查到，否则写成「一句话总结」。
 - **asset** 只能用仓库里 `inputs/<频道>/` 下的文件，不能用网上下载的图片。
+- **toon 卡通镜头**：代码画的扁平卡通，零费用，没有密钥也能用。brief 让用卡通的频道，讲情节的段落都用它（这时可以连用，不受下一条限制）；不要用卡通画真实新闻里的真人真事。
+  - 先在稿子顶层写 `"cast"`，给这一期每个出场角色定外观，名字和 `actors[].who` 一致：`"cast":{"张僧繇":{"hair":"bun","beard":"short","cloth":"#3f6fb5"},"小和尚":{"hair":"bald","age":"kid","cloth":"#d08a2c"}}`。可选：`hair` bun 古代发髻 / short 短发 / long 长发 / twin 双丫髻 / bald 光头 / cap 官帽 / crown 王冠 / ponytail 马尾；`age` kid / adult / old；`dress` robe 古装 / modern 现代；`beard` none / short / long；`cloth`、`cloth2`、`hair_color`、`skin` 写颜色。同一个角色整期用同一个名字，画出来就一模一样。
+  - `bg` 场景：courtyard 古代庭院 / temple 寺庙白墙 / mountain 山水 / river 河边 / field 田野 / palace 宫殿 / study 古代书房 / street 古代街市 / city 现代街道 / classroom 教室 / home 现代客厅 / sky 天空；`time`：day / dusk / night。
+  - `actors` 最多 3 个：`at` / `to` 位置（left / center / right 或 0–1 的数，写了 `to` 就走过去），`face` 朝向，`do` 1–4 个动作按顺序平分这一段的时间：idle / talk / walk / run / point / wave / surprised / happy / think / nod / shake / paint / write / read / bow / sad / angry / sleep / carry / fight。`say` 是头旁边的对话气泡，不超过 10 个字，只写故事里的原话或关键一句。
+  - `props` 最多 4 个：dragon / tree / stump / rabbit / rock / mountain / well / frog / book / scroll / sword / bowl / lantern / boat / horse / bird / sun / moon / cloud / table / drum / basket / fish / flower / snake / tiger / fox / ox / sheep / fence；`do`：appear / fly / fall / shake / grow / glow / run / hop，`when` 是动作开始的时间点（0–1），`size` 大小倍数。
+  - `camera`：auto（默认，自动分镜：全景开场，在吃惊、说话、画画、道具起飞这些关键时刻切近景再切回全景）/ push 只缓慢推近 / pan 横移 / shake 打雷（闪电、白闪、镜头抖动，在道具起飞时）/ still。
+  - 动作要跟着 say 走：口播说「他提笔点上眼睛」，就让他 `paint`，龙在后半段 `fly`。开场也可以用卡通：顶层写 `"hook_toon": {…}`（写法同上，不用写 type），比文字开场更抓人。
+  - 每个卡通镜头渲染约 20 秒；同样的镜头会用缓存。
 - 一期里画面类型要有变化，同一类型不要连用超过 2 条；没有素材密钥（见第 3 步）时，footage 会自动退回文字画面，不影响出片。
 
 ### 写完先自查（不合格就改，改好再进入第 3 步）
@@ -150,7 +159,7 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 | 事实 | 每条都有 source，关键数字、人名、时间都能在来源里找到 |
 | 合规 | 遵守 brief 里的「不做什么」和通用事实要求，没有绝对化用语 |
 | 重复 | 和最近 7 天的题目不重复 |
-| 画面 | 每条都有 shot，类型有变化；图表数字、地图地点和来源一致；footage 的 query 是英文具体名词 |
+| 画面 | 每条都有 shot，类型有变化（卡通频道讲情节的段落可以连用 toon）；toon 的每个 who 都在 cast 里定义了；图表数字、地图地点和来源一致；footage 的 query 是英文具体名词 |
 
 ## 第 3 步：出片（配音 + 画面 + 检查 + 渲染 + 推送）
 
@@ -166,7 +175,7 @@ python3 $REPO/tools/make.py <id> $W/script.json --date <YYYY-MM-DD> --work $W
 python3 $REPO/tools/make.py <id> $W/script.json --date <YYYY-MM-DD> --work $W --push-only --notify
 ```
 
-- 第一条命令依次完成：配音（引擎按 `voice.provider` 选，并逐段检查有没有念清楚）、生成画面工程、渲染前检查、渲染、时长检查、抽检查帧。第二条推送到 `clip-<日期>-<id>`，并按 `notify` 配置发通知。还会生成 `$W/抖音文案.txt` 和 `$W/发布信息.json`（带竖横双封面、AI 声明和合集名）。
+- 第一条命令依次完成：配音（引擎按 `voice.provider` 选，并逐段检查有没有念清楚）、生成画面工程、渲染前检查、渲染、时长检查、抽检查帧。第二条推送到 `clip-<日期>-<id>`，并按 `notify` 配置发通知。还会生成 `$W/抖音文案.txt` 和 `$W/发布信息.json`（带竖横双封面、AI 声明和合集名）。封面版式自动换：有卡通镜头的期用卡通场景大图，其他期在「大字钩子」和「列表」之间轮换；结尾也一样，卡通期是主角出来招手说下期见，其他期在「回顾列表」「大问题」之间轮换，不用手动挑。
 - **很慢**：CosyVoice 在没有显卡的机器上一期要 10–20 分钟，渲染再要几分钟。你的命令有超时限制的话（例如 10 分钟），放到后台运行，等它结束再看输出。
 - **退回码 2 = 需要改稿**，原因写在输出和 `$W/结果.json` 的 `problems` 里，这时**还没有推送**。常见情况：
   - 「第 N 段可能没念清楚（〔〕处）」：是多音字读错就加 `{字|拼音}`；是句子太长、太绕就改成短句。
@@ -181,6 +190,7 @@ python3 $REPO/tools/make.py <id> $W/script.json --date <YYYY-MM-DD> --work $W --
   - 中文显示正常，标题没有溢出或被切断，左上角有「内容由AI生成」，图表、地图、时间线和口播说的是一回事。
   - **实拍画面**：文件名带「实拍」的帧，每段实拍素材各一张，文件名里有段落和搜索词（清单在 `$W/结果.json` 的 `footage`）。逐张对照这一段的 say：画面里看得见的东西要和口播说的是一回事。素材库会搜错，见过的例子：「电竞比赛舞台」搜出国际象棋棋子，「火烈鸟」搜出白羊。
   - 对不上的处理：把那一组关键词改得更具体（写画面里看得见的东西，例如 `pink flamingos standing in water`），或者删掉这一组（`queries` 还剩一组以上时），或者把这一段改成文字类画面；改好 script.json 重新运行第一条命令，再检查一遍。第二次还对不上，就改成文字类画面，不要硬发。
+  - **卡通画面**：文件名带「卡通」的帧，每个卡通镜头前后各一张。核对：人物和动作是不是口播讲的那件事、道具在不在、气泡文字完整没被挡住、标题和人物没有叠在一起。不对就改 shot 的 `do` / `at` / `props` 重新出片。
   - 看不了图片的话，不能确认实拍画面，就把有实拍的段落改成文字类画面再出片，并在汇报里说明。
 - 只有画面检查通过才运行 `--push-only`。已经推送的期次如果事后发现画面问题，先问用户再覆盖或删除远端分支（插件可能已经在处理）。
 - 不要运行 `hyperframes events/auth/feedback/publish/share`。

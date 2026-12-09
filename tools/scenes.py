@@ -8,6 +8,8 @@
   timeline  时间线：  {"type":"timeline","events":[{"year":"1954","text":"彗星客机失事"}]}（2–5 条）
   quote     金句大字：{"type":"quote","text":"……","highlight":"其中要强调的几个字"}
   asset     你的素材：{"type":"asset","file":"inputs/haowu/cup.jpg"}（图片或视频，路径相对仓库根目录）
+  toon      卡通动画：{"type":"toon","bg":"temple","actors":[{"who":"张僧繇","do":["walk","paint"]}],"props":[...]}
+            代码画的卡通角色、场景和动作（写法见 toon.py），角色外观写在稿子顶层的 "cast" 里
 任何镜头都可以加 "bg":"英文关键词"，用实拍素材当背景（asset 除外）。
 
 画面安全区：横向 80–900（右侧留给抖音的头像、点赞栏），纵向 520–1400（下方 1470 是字幕）。
@@ -22,7 +24,7 @@ E = html.escape
 HERE = os.path.dirname(os.path.abspath(__file__))
 T = lambda x: f"{x:.3f}"
 X0, X1 = 80, 900  # 内容区左右边界
-TYPES = ("text", "footage", "chart", "map", "timeline", "quote", "asset")
+TYPES = ("text", "footage", "chart", "map", "timeline", "quote", "asset", "toon")
 
 CSS = """
       .bgw { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
@@ -49,6 +51,12 @@ CSS = """
       .quote .qt em { font-style: normal; color: var(--c); }
       .quote .ch { display: inline-block; }
       .hide { display: none !important; }
+      .bgw .toonv { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }
+      .scene.toonsc .meta.top { top: 440px; }
+      .scene.toonsc .title.small { top: 530px; }
+      .scene.toonsc .title .tline { display: table; background: rgba(24,16,12,0.62); padding: 2px 22px 6px; border-radius: 16px; margin-bottom: 8px; }
+      .veil.toonhook { background: linear-gradient(180deg, rgba(6,8,24,0.78) 0%, rgba(6,8,24,0.66) 40%, rgba(6,8,24,0.2) 52%, rgba(6,8,24,0) 60%, rgba(6,8,24,0.4) 100%); }
+      .veil.toon { background: linear-gradient(180deg, rgba(6,8,24,0.55) 0%, rgba(6,8,24,0.30) 22%, rgba(6,8,24,0) 40%, rgba(6,8,24,0) 70%, rgba(6,8,24,0.45) 100%); }
       .credit { position: absolute; right: 190px; top: 1395px; font-size: 22px; color: rgba(255,255,255,0.7); background: rgba(0,0,0,0.35); padding: 4px 10px; border-radius: 8px; }
 """
 
@@ -84,7 +92,8 @@ class Ctx:
         self.chars = set()
         self.credits = []
         self.warnings = []
-        self.used = []  # 用到的实拍素材：[{file, query, where}]，make.py 按它抽检查帧
+        self.used = []  # 用到的实拍素材和卡通镜头：[{file, query, where, toon?}]，make.py 按它抽检查帧
+        self.cast = {}  # 稿子顶层的 cast：卡通角色的外观
         os.makedirs(f"{proj}/assets/media", exist_ok=True)
 
     def text(self, *xs):
@@ -92,6 +101,9 @@ class Ctx:
             self.chars.update(str(x))
 
     def footage(self, i, query, seconds):
+        """取一段背景视频。query 是英文关键词时搜实拍素材；是卡通镜头（dict）时渲染卡通动画。"""
+        if isinstance(query, dict):
+            return self.toon(i, query, seconds)
         try:
             import footage
         except Exception as ex:  # noqa: BLE001
@@ -109,6 +121,28 @@ class Ctx:
         self.credits.append(f"{r['source']}" + (f" · {r['author']}" if r.get("author") else ""))
         self.used.append({"file": f"assets/media/f{i}.mp4", "query": query, "where": where, "url": r.get("url", "")})
         return f"assets/media/f{i}.mp4"
+
+
+    def toon(self, i, spec, seconds):
+        head = str(i).split("_")[0]
+        where = {"h": "开场", "o": "结尾"}.get(head) or f"第 {int(head) + 1} 段"
+        try:
+            import toon
+            if not toon.available():
+                self.warnings.append("没有安装 HyperFrames，卡通镜头改为文字镜头")
+                return None
+            bad = toon.check(spec)
+            if bad:
+                self.warnings.append(f"{where}的卡通镜头：" + "；".join(bad))
+            shape = spec.get("_shape", "full")
+            spec = {k: v for k, v in spec.items() if not k.startswith("_") and k != "type"}
+            toon.clip(spec, self.cast, seconds + 0.6, f"{self.proj}/assets/media/t{i}.mp4", self.cache, shape)
+        except Exception as ex:  # noqa: BLE001
+            self.warnings.append(f"{where}的卡通镜头生成失败（{ex}），改为其他画面")
+            return None
+        self.text("".join(str(a.get("say") or "") for a in spec.get("actors") or [] if isinstance(a, dict)))
+        self.used.append({"file": f"assets/media/t{i}.mp4", "query": "卡通", "where": where, "toon": True})
+        return f"assets/media/t{i}.mp4"
 
 
 def _bg_layer(i, s, e, media):
@@ -139,6 +173,9 @@ def hook_bg(ctx, query, s, e):
     src = ctx.footage("h", query, e - s)
     if not src:
         return "", []
+    if isinstance(query, dict):  # 卡通开场不压暗
+        return (f'<div class="bgw" id="sh-bgw">{_video_tag("h", src, s, e)}</div>'
+                f'<div id="sh-veil" class="clip veil toonhook" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="1"></div>'), [f'tl.fromTo("#sh-bgw", {{scale: 1.0}}, {{scale: 1.05, duration: {T(e - s)}, ease: "none"}}, {T(s)});']
     return _bg_video("h", src, s, e), [f'tl.fromTo("#sh-bgw", {{scale: 1.0}}, {{scale: 1.1, duration: {T(e - s)}, ease: "none"}}, {T(s)});']
 
 
@@ -148,7 +185,14 @@ def render(i, n, it, s, e, S, ctx, split_title):
     kind = shot.get("type", "text") if shot.get("type") in TYPES else "text"
     ctx.text(it["tag"], it["title"])
     bg = ""
-    if kind == "footage" or (shot.get("bg") and kind != "asset"):
+    if kind == "toon":
+        src = ctx.toon(i, shot, e - s)
+        if src:  # 卡通画面不压暗，只在顶部和底部留一点渐变托住标题和字幕
+            bg = (f'<div class="bgw" id="s{i}-bgw">{_video_tag(i, src, s, e).replace("class=\"clip bgv\"", "class=\"clip bgv toonv\"")}</div>'
+                  f'<div id="s{i}-veil" class="clip veil toon" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="1"></div>')
+        else:
+            kind = "text"
+    elif kind == "footage" or (shot.get("bg") and kind != "asset"):
         qs = [q for q in (shot.get("queries") or []) if q][:4]
         if len(qs) >= 2 and e - s >= 4:  # 多组关键词：这一段里每隔几秒换一段实拍，画面不停在一个镜头上
             part = (e - s) / len(qs)
@@ -168,7 +212,7 @@ def render(i, n, it, s, e, S, ctx, split_title):
             kind = "text"
     ctx.bg = None  # asset 镜头可能自己产出背景层
     try:
-        fn = {"text": _text, "footage": _footage, "chart": _chart, "map": _map, "timeline": _timeline, "quote": _quote, "asset": _asset}[kind]
+        fn = {"text": _text, "footage": _footage, "toon": _toon, "chart": _chart, "map": _map, "timeline": _timeline, "quote": _quote, "asset": _asset}[kind]
         inner, js = fn(i, n, it, shot, s, e, S, ctx, split_title)
     except Exception as ex:  # 任何镜头出错都退回文字镜头，不影响整期视频
         ctx.warnings.append(f"第 {i + 1} 段的 {kind} 镜头生成失败（{ex}），改为文字镜头")
@@ -177,7 +221,7 @@ def render(i, n, it, s, e, S, ctx, split_title):
         bg = ctx.bg
     if numbering(S) == "none":  # 不要序号的频道（讲故事类）：隐藏大号序号和「01 / 04」，保留元素给动画用
         inner = inner.replace('class="ghost"', 'class="ghost hide"').replace('class="idx"', 'class="idx hide"')
-    over = " over" if bg else ""
+    over = (" over" if bg else "") + (" toonsc" if kind == "toon" else "")
     if bg:
         js.append(f'tl.fromTo("#s{i}-bgw", {{scale: 1.0}}, {{scale: 1.08, duration: {T(e - s)}, ease: "none"}}, {T(s)});')
     html_ = f'''
@@ -202,6 +246,15 @@ def _footage(i, n, it, shot, s, e, S, ctx, split_title):
     html_ = f'{meta}{title}<div class="bar" id="s{i}-bar"></div>'
     js = _text_js(i, s, e, with_ghost=False)
     js.append(_exit_js(i, e, f"#s{i}-title, #s{i}-meta, #s{i}-bar"))
+    return html_, js
+
+
+def _toon(i, n, it, shot, s, e, S, ctx, split_title):
+    """卡通镜头：画面就是故事，标题缩小放在上方，不挡角色。"""
+    meta, title = _text_parts(i, n, it, split_title, small=True)
+    html_ = f'{meta}{title}'
+    js = _text_js(i, s, e, with_ghost=False, with_bar=False)
+    js.append(_exit_js(i, e, f"#s{i}-title, #s{i}-meta"))
     return html_, js
 
 
