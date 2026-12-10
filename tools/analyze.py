@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("AUTOREEL_ROOT") or os.path.dirname(HERE))
 H = os.path.join(ROOT, "history")
 MIN_N, GAP, SETTLE_DAYS = 3, 5.0, 2
+MIN_W = 0.15  # 每种形式至少保留的比例
 NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片"}
 M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("avg_watch", "平均播放时长（秒）"), ("like_rate", "点赞率"), ("follow_rate", "关注率"), ("comments", "评论")]
 
@@ -155,6 +156,20 @@ def compare(groups):
             + ("。" if sure else f"（可信需要两组都至少 {MIN_N} 期、差距至少 {GAP:.0f} 个百分点）。"))
 
 
+def floor_weights(raw, lo=MIN_W):
+    """归一化，并保证每种形式至少 lo（低于下限的固定为 lo，其余按原比例分剩下的）。"""
+    fixed = {}
+    while True:
+        free = {f: v for f, v in raw.items() if f not in fixed}
+        left = 1 - lo * len(fixed)
+        tot = sum(free.values())
+        w = {f: left * v / tot for f, v in free.items()}
+        low = [f for f, v in w.items() if v < lo]
+        if not low:
+            return {**{f: lo for f in fixed}, **w}
+        fixed.update({f: lo for f in low})
+
+
 def weights(rows, ch_ids):
     """按留存分给每个频道的形式算新权重；数据不够的频道不改。"""
     out = {}
@@ -177,8 +192,7 @@ def weights(rows, ch_ids):
             continue
         top = max(sc.values())
         raw = {f: math.exp((v - top) / 8.0) for f, v in sc.items()}  # 留存分差 8 分，权重约差 2.7 倍
-        tot = sum(raw.values())
-        out[ch] = {f: round(v / tot, 3) for f, v in raw.items()}
+        out[ch] = {f: round(v, 3) for f, v in floor_weights(raw).items()}
     return out
 
 
