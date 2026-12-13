@@ -31,10 +31,10 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 
 ## 速递模式（channel.json 的 schedule.mode 为 live 的频道）
 
-这类频道不是每天固定时间做一期，而是定时任务每隔一段时间跑一轮：**有值得发的热点就做一条、马上推送；没有就什么都不做**。插件收到就发，同时守住每天上限（`max_per_day`）、两条之间的间隔（`min_gap_minutes`）和夜里不发（`quiet_until` 之前）。
+这类频道不是每天固定时间做一期，而是定时任务每隔一段时间跑一轮：**有值得发的热点就做一条、马上推送；没有就什么都不做**。插件收到就发，同时守住每天上限（`max_per_day`）、两条之间的间隔（`min_gap_minutes`）和夜里不发（`quiet_until` 之前）。可选的 `evening_from` / `evening_reserve` 给晚上预留名额，只由下面第 1 步执行，插件不管。
 
 每一轮按顺序：
-1. **先看要不要做**：北京时间现在早于 `quiet_until` 或晚于 22:30 → 结束。用 `python3 $REPO/tools/history.py list --channel <id> --days 1` 看今天已经做了几条、最后一条是几点（发布记录的 `slot`）：已到 `max_per_day` → 结束；离最后一条不到 `min_gap_minutes` → 结束。结束时只回复一句原因，不推送。
+1. **先看要不要做**：北京时间现在早于 `quiet_until` 或晚于 22:30 → 结束。用 `python3 $REPO/tools/history.py list --channel <id> --days 1` 看今天已经做了几条、最后一条是几点（发布记录的 `slot`）：已到 `max_per_day` → 结束；离最后一条不到 `min_gap_minutes` → 结束；配了晚间预留（`evening_from`，如 "18:00"；`evening_reserve`，如 2）时，现在早于 `evening_from` 且今天已做的条数 ≥ `max_per_day` − `evening_reserve` → 结束（名额留给晚上，晚上发的开场更好）。结束时只回复一句原因，不推送。
 2. **找候选**：`python3 $REPO/tools/trends.py` 看热榜，再用第 0 步第 7 条的方法查发布记录（今天各频道做过的、这个频道 90 天内做过的都不选，有重大新进展的除外）。
 3. **够不够格**（四条都满足才做）：
    - **新**：今天刚出现，或者今天有新进展；
