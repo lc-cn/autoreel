@@ -127,6 +127,9 @@ def main():
     D = a.date or date_of(data)
     early = []
     S.setdefault("id", a.channel)
+    if not rotation.runs_on(S, D):  # 隔天发的频道：这一天不发，不出片（见 tools/rotation.py）
+        print(f"「{S.get('name', a.channel)}」隔天发，{D} 不是它的发布日，不用做。下一期是 {rotation.next_run(S, D)}。")
+        sys.exit(3)
     if "follow_cue" not in data:  # 中段关注提示：对照实验，一半作品加（见 tools/cues.py）
         import cues
         data["follow_cue"] = cues.decide(a.channel, D)

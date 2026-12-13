@@ -5,7 +5,10 @@ channel.json 里写 "formats": ["classic", "immersive", "kinetic", "quiz"]（可
 速递频道（schedule.mode 为 live，一天多条）按条轮换：按发布记录里这个频道已经发过几条，下一条换下一种形式，同一天的几条形式各不相同。
 稿子里自己写了 "format" 的，以稿子为准（例如补做、重做某一期）。
 
-    python3 tools/rotation.py <频道id> [YYYY-MM-DD]   # 打印这一期该用的形式和写法要点
+    python3 tools/rotation.py <频道id> [YYYY-MM-DD]   # 打印这一期该用的形式和写法要点；隔天发的频道遇到不发的日子退出码 3
+
+隔天发：channel.json 的 schedule.days 写 "odd"（单日发）或 "even"（双日发），单双按北京日期距 1970-01-01 的天数算（和插件的测试发布时间同一套）。
+两个频道一个 odd 一个 even，就能在同一个账号上每天轮流发一条。
 """
 import datetime
 import json
@@ -47,6 +50,30 @@ def weights_of(S):
     p = [max(x / tot, MIN_WEIGHT) for x in raw]
     tot = sum(p)
     return fs, [x / tot for x in p]
+
+
+def _ord(date):
+    if isinstance(date, str):
+        date = datetime.date.fromisoformat(date)
+    return (date - datetime.date(1970, 1, 1)).days  # 和插件一致：北京日期距 1970-01-01 的天数
+
+
+def runs_on(S, date):
+    """隔天发的频道（schedule.days 为 odd / even，按上面的天数单双）这一天发不发；没写就天天发。"""
+    d = (S.get("schedule") or {}).get("days")
+    if d not in ("odd", "even"):
+        return True
+    return _ord(date) % 2 == (1 if d == "odd" else 0)
+
+
+def next_run(S, date):
+    """这个频道在 date 之后下一次发布的日期（隔天发的频道跳过不发的日子）。"""
+    if isinstance(date, str):
+        date = datetime.date.fromisoformat(date)
+    nd = date + datetime.timedelta(days=1)
+    while not runs_on(S, nd):
+        nd += datetime.timedelta(days=1)
+    return nd
 
 
 def is_live(S):
@@ -92,6 +119,9 @@ def main():
     date = sys.argv[2] if len(sys.argv) > 2 else datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
     S = json.load(open(os.path.join(ROOT, "channels", ch, "channel.json"), encoding="utf-8"))
     S.setdefault("id", ch)
+    if not runs_on(S, date):
+        print(f"{ch} {date}：这个频道隔天发（schedule.days = {S['schedule']['days']}），这一天不发，不用做。下一期是 {next_run(S, date)}。")
+        raise SystemExit(3)
     f = format_for(S, date)
     if is_live(S):
         print(f"（速递频道按条轮换：这是第 {item_index(S) + 1} 条）")

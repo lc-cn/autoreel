@@ -136,6 +136,8 @@ def check(cid):
         pb = int(s["publish"][:2]) * 60 + int(s["publish"][3:])
         if 0 <= pb - mk < 30:
             warns.append("制作时间离发布时间不到 30 分钟；用 CosyVoice 配音时建议提前 45 分钟以上")
+    if s.get("days") is not None and s.get("days") not in ("odd", "even"):
+        errs.append("schedule.days 只能是 \"odd\"（单日发）或 \"even\"（双日发），天天发就不写")
     if not isinstance(s.get("days_ahead", 0), int) or not 0 <= s.get("days_ahead", 0) <= 3:
         errs.append("schedule.days_ahead 应为 0–3")
     t = c.get("theme") or {}
