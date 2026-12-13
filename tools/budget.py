@@ -112,9 +112,10 @@ def next_text(data):
 
 
 def follow_text(S, nxt=""):
-    """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复；有下期预告时换成「明天讲：……」。"""
+    """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复；有下期预告时换成「明天讲：……」。
+    隔天发的频道（schedule.days 为 odd / even）下一期不是明天，说「下期讲」。"""
     if nxt:
-        return f"明天讲：{nxt}"
+        return f"{'下期' if (S.get('schedule') or {}).get('days') in ('odd', 'even') else '明天'}讲：{nxt}"
     sl = S.get("slogan", "")
     return sl if sl.startswith("每天") else "每天" + sl
 

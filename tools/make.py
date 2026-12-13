@@ -68,7 +68,10 @@ def frames(video, proj, out_dir, dur):
         used = []
     for u in used:
         m = re.search(r'<video[^>]*src="%s"[^>]*data-start="([\d.]+)" data-duration="([\d.]+)"' % re.escape(u["file"]), html)
-        if m:
+        if m and u.get("toon"):  # 卡通镜头抽前后两帧，看动作和道具对不对
+            for k, r in ((1, 0.3), (2, 0.75)):
+                pts.append((f"卡通-{u['where'].replace(' ', '')}-{k}", float(m[1]) + float(m[2]) * r))
+        elif m:
             q = re.sub(r"[^A-Za-z0-9]+", "-", u["query"]).strip("-")[:40]
             pts.append((f"实拍-{u['where'].replace(' ', '')}-{q}", float(m[1]) + float(m[2]) / 2))
     out = []
@@ -127,6 +130,9 @@ def main():
     D = a.date or date_of(data)
     early = []
     S.setdefault("id", a.channel)
+    if not rotation.runs_on(S, D):  # 隔天发的频道：这一天不发，不出片（见 tools/rotation.py）
+        print(f"「{S.get('name', a.channel)}」隔天发，{D} 不是它的发布日，不用做。下一期是 {rotation.next_run(S, D)}。")
+        sys.exit(3)
     if "follow_cue" not in data:  # 中段关注提示：对照实验，一半作品加（见 tools/cues.py）
         import cues
         data["follow_cue"] = cues.decide(a.channel, D)
@@ -195,7 +201,7 @@ def main():
         print("① 配音、生成画面工程……（CosyVoice 较慢，请耐心等待）", flush=True)
         r = sh([sys.executable, os.path.join(HERE, "gen_hf.py"), "script.json", "proj"], cwd=W)
         log = r.stdout + r.stderr
-        print("\n".join(l for l in log.splitlines() if re.match(r"(配音|分镜|提醒|工程|抖音文案|清晰度)", l.strip())))
+        print("\n".join(l for l in log.splitlines() if re.match(r"(配音|分镜|效果|提醒|工程|抖音文案|清晰度)", l.strip())))
         for l in log.splitlines():
             if l.startswith("提醒："):
                 (res["problems"] if ("没念清楚" in l or "请把 say 删短" in l or "多出了" in l) else res["warnings"]).append(l[3:])
@@ -238,8 +244,10 @@ def main():
             res["footage"] = json.load(open(os.path.join(proj, "素材.json"), encoding="utf-8"))
         except Exception:
             pass
-        if res.get("footage"):
+        if any(not u.get("toon") for u in res.get("footage") or []):
             print("   有实拍画面：文件名带「实拍」的检查帧，要逐张核对画面内容和这一段口播说的是不是一回事")
+        if any(u.get("toon") for u in res.get("footage") or []):
+            print("   有卡通画面：文件名带「卡通」的检查帧，核对人物、动作、道具和口播讲的故事是否一致，气泡文字没被挡住")
         res["ok"] = True
 
         # 4. 推送

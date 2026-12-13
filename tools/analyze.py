@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("AUTOREEL_ROOT") or os.path.dirname(HERE))
 H = os.path.join(ROOT, "history")
 MIN_N, GAP, SETTLE_DAYS = 3, 5.0, 2
+MIN_W = 0.15  # 每种形式至少保留的比例
 NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片"}
 M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("avg_watch", "平均播放时长（秒）"), ("like_rate", "点赞率"), ("follow_rate", "关注率"), ("comments", "评论")]
 
@@ -100,9 +101,10 @@ def load(today):
                 hour = int(at.split(":")[0]) if at else None
             except Exception:
                 pass
-        rows.append({"hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
+        sv = (r.get("raw") or {}).get("status_value")  # 抖音作品状态：102 = 正常公开；其他值（如 144）= 没进推荐/审核或限流，播放全是 0，不能当作品表现算
+        rows.append({"abnormal": sv is not None and sv != 102, "status_value": sv, "hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
                      "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注",
-                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "m": met})
+                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "fx": h.get("fx"), "m": met})
     return rows
 
 
@@ -154,6 +156,20 @@ def compare(groups):
             + ("。" if sure else f"（可信需要两组都至少 {MIN_N} 期、差距至少 {GAP:.0f} 个百分点）。"))
 
 
+def floor_weights(raw, lo=MIN_W):
+    """归一化，并保证每种形式至少 lo（低于下限的固定为 lo，其余按原比例分剩下的）。"""
+    fixed = {}
+    while True:
+        free = {f: v for f, v in raw.items() if f not in fixed}
+        left = 1 - lo * len(fixed)
+        tot = sum(free.values())
+        w = {f: left * v / tot for f, v in free.items()}
+        low = [f for f, v in w.items() if v < lo]
+        if not low:
+            return {**{f: lo for f in fixed}, **w}
+        fixed.update({f: lo for f in low})
+
+
 def weights(rows, ch_ids):
     """按留存分给每个频道的形式算新权重；数据不够的频道不改。"""
     out = {}
@@ -176,8 +192,7 @@ def weights(rows, ch_ids):
             continue
         top = max(sc.values())
         raw = {f: math.exp((v - top) / 8.0) for f, v in sc.items()}  # 留存分差 8 分，权重约差 2.7 倍
-        tot = sum(raw.values())
-        out[ch] = {f: round(v / tot, 3) for f, v in raw.items()}
+        out[ch] = {f: round(v, 3) for f, v in floor_weights(raw).items()}
     return out
 
 
@@ -185,7 +200,9 @@ def main():
     a = sys.argv[1:]
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
     settled = (today - datetime.timedelta(days=SETTLE_DAYS)).isoformat()
-    rows = [r for r in load(today) if r["date"] <= settled]
+    allrows = [r for r in load(today) if r["date"] <= settled]
+    bad = [r for r in allrows if r["abnormal"]]
+    rows = [r for r in allrows if not r["abnormal"]]
     d7, d14, d28 = [(today - datetime.timedelta(days=n + SETTLE_DAYS)).isoformat() for n in (7, 14, 28)]
     week = [r for r in rows if r["date"] > d7]
     prev = [r for r in rows if d14 < r["date"] <= d7]
@@ -195,6 +212,9 @@ def main():
     md = [f"# 自影 · 数据周报 {today}\n",
           f"数据：{len(rows)} 期（只算发布满 {SETTLE_DAYS} 天的；比例和时长按播放量加权）。本周 = {d7[5:]} 之后发布的，上周 = {d14[5:]}～{d7[5:]}；形式和钩子对比用最近 28 天。"
           f"「可信」= 两组都至少 {MIN_N} 期且 2 秒跳出率差至少 {GAP:.0f} 个百分点。留存分 = 5秒完播率 − 2秒跳出率，越高越好。\n"]
+    if bad:
+        md.append(f"\n## 状态异常的作品（{len(bad)} 期，已从下面所有统计里剔除）\n\n抖音返回的作品状态不是「正常公开」（status_value ≠ 102），一般是审核没过、被限流或仅自己可见。请在抖音创作者中心「作品管理」里看这几条的状态和原因。\n\n"
+                  + "".join(f"- {r['date'][5:]} {r['name']}（状态 {r['status_value']}）· 播放 {fmt('plays', r['m'].get('plays'))}：{str(r['title']).split('｜')[-1]}\n" for r in bad) + "\n")
     md.append("## 各频道：本周 vs 上周\n")
     g = []
     for c in chans:

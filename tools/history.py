@@ -57,7 +57,7 @@ def entry(work, channel, date):
             "items": [clean(it.get("title")) for it in s.get("items", [])],
             "quiz": (s.get("quiz") or {}).get("question", ""), "hook_type": s.get("hook_type", ""),
             "follow_cue": bool(s.get("follow_cue")), "next": clean(s.get("next")),
-            "seconds": _seconds(work), "branch": f"clip-{date}-{channel}"}
+            "seconds": _seconds(work), "fx": meta.get("fx"), "shots": meta.get("shots"), "cover": meta.get("cover"), "outro": meta.get("outro"), "branch": f"clip-{date}-{channel}"}
 
 
 def _seconds(work):
@@ -76,7 +76,12 @@ def add(work, channel, date, slot=""):
     rows.append(e)
     save(rows)
     if e.get("next"):  # 记下「下一天要讲什么」
-        nd = (datetime.date.fromisoformat(date) + datetime.timedelta(days=1)).isoformat()
+        try:  # 隔天发的频道：预告记到它的下一个发布日
+            import rotation
+            S = json.load(open(os.path.join(ROOT, "channels", channel, "channel.json"), encoding="utf-8"))
+            nd = rotation.next_run(S, date).isoformat()
+        except Exception:
+            nd = (datetime.date.fromisoformat(date) + datetime.timedelta(days=1)).isoformat()
         ps = [p for p in _lines(PROMISE) if not (p.get("channel") == channel and p.get("date") == nd)]
         ps.append({"channel": channel, "date": nd, "topic": e["next"], "from": date})
         with open(PROMISE, "w", encoding="utf-8") as f:

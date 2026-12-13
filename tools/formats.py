@@ -56,7 +56,10 @@ def _em(G, p, kw):
 
 
 def _queries(it):
+    """这一段的背景素材：英文关键词列表；卡通镜头返回 [镜头本身]（ctx.footage 会渲染成卡通视频）。"""
     sh = it.get("shot") or {}
+    if sh.get("type") == "toon":
+        return [sh]
     qs = [q for q in (sh.get("queries") or []) if q][:4]
     for q in (sh.get("query"), sh.get("bg"), it.get("bg")):
         if q and q not in qs:
@@ -159,6 +162,7 @@ def _layout(data, times):
 def build(fmt, G, data, times, dur, proj, spoken):
     S = G.series(data)
     ctx = SC.Ctx(proj, G.ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
+    ctx.cast = data.get("cast") or {}
     fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft}[fmt]
     events, kinds = fn(G, S, ctx, data, times, dur, spoken)
     return ctx, events, kinds
@@ -171,12 +175,12 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
     js, body, events, kinds = [], [], [], []
     # 底层：频道主色的暗色渐变（找不到实拍时露出来）
     body.append(f'<div id="base" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="0"></div>')
-    hq = data.get("hook_bg") or next((q for it in items for q in _queries(it)), None)
+    hq = data.get("hook_toon") or data.get("hook_bg") or next((q for it in items for q in _queries(it) if not isinstance(q, dict)), None)
     body.append(_footage(ctx, "h", [hq] if hq else [], 0, hook_end, js) if hq else "")
     for i, it in enumerate(items):
         ctx.text(it["tag"], it["title"])
         f = _footage(ctx, str(i), _queries(it), starts[i], ends[i], js)
-        kinds.append("footage" if f else "title")
+        kinds.append(("toon" if (it.get("shot") or {}).get("type") == "toon" else "footage") if f else "title")
         body.append(f)
         # 段落小标题：左上角一闪而过，告诉观众现在讲什么，不挡画面
         title = G.E(it["title"].replace("|", ""))
@@ -360,7 +364,7 @@ def _quiz(G, S, ctx, data, times, dur, spoken):
     # 讲解阶段的实拍背景（暗一些）
     for i, it in enumerate(items):
         f = _footage(ctx, str(i), _queries(it), starts[i], ends[i], js)
-        kinds.append("footage" if f else "title")
+        kinds.append(("toon" if (it.get("shot") or {}).get("type") == "toon" else "footage") if f else "title")
         body.append(f)
     body.append(f'<div id="shade" class="clip" data-start="{T(reveal)}" data-duration="{T(out_start - reveal)}" data-track-index="2"></div>')
     # 题目 + 选项：开场到揭晓后 1.5 秒；揭晓后整块缩到顶部，变成「答案卡」
@@ -532,12 +536,14 @@ def _soft(G, S, ctx, data, times, dur, spoken):
             vids = []
             for k, q in enumerate(qs[:3]):
                 a, b = s0 + k * part, (s0 + (k + 1) * part if k < min(len(qs), 3) - 1 else e0)
+                if isinstance(q, dict):  # 卡通镜头按圆角卡片的比例渲染
+                    q = {**q, "_shape": "card"}
                 src = ctx.footage(f"{i}_{k}", q, b - a)
                 if src:
                     vids.append(f'<video id="v{i}_{k}" class="clip mv" src="{src}" data-start="{T(a)}" data-duration="{T(b - a)}" data-track-index="2" muted playsinline></video>')
             if vids:
                 media, kind = "".join(vids), "footage"
-        kinds.append(kind)
+        kinds.append("toon" if kind == "footage" and sh.get("type") == "toon" else kind)
         if kind == "footage":  # 实拍放在圆角卡片里（卡片不计时，靠透明度出现和消失）
             body.append(f'<div class="mcard" id="mc{i}">{media}</div>')
             js.append(f'tl.fromTo("#mc{i}", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0)});')
