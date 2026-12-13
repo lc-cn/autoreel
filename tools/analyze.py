@@ -26,7 +26,7 @@ H = os.path.join(ROOT, "history")
 MIN_N, GAP, SETTLE_DAYS = 3, 5.0, 2
 MIN_W = 0.15  # 每种形式至少保留的比例
 NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片"}
-M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("avg_watch", "平均播放时长（秒）"), ("like_rate", "点赞率"), ("follow_rate", "关注率"), ("comments", "评论")]
+M = [("plays", "播放量（中位数）"), ("bounce2s", "2秒跳出率"), ("completion5s", "5秒完播率"), ("completion", "完播率"), ("avg_watch", "平均播放时长（秒）"), ("like_rate", "点赞率"), ("follow_rate", "关注率"), ("comments", "评论"), ("comment_rate", "评论率")]
 
 # 与插件 shared.js 的 metricsFromRaw 相同：先确切字段名，比例换成百分数
 EXACT = {"plays": ["play_count", "play_cnt", "vv"], "bounce2s": ["bounce_rate_2s", "bounce_2s_rate"], "completion5s": ["completion_rate_5s", "finish_rate_5s"],
@@ -101,10 +101,13 @@ def load(today):
                 hour = int(at.split(":")[0]) if at else None
             except Exception:
                 pass
+        if met.get("plays") and isinstance(met.get("comments"), (int, float)):  # 每千次播放的评论数（按播放加权后 = 总评论 ÷ 总播放）
+            met["comment_rate"] = met["comments"] / met["plays"] * 1000
         sv = (r.get("raw") or {}).get("status_value")  # 抖音作品状态：102 = 正常公开；其他值（如 144）= 没进推荐/审核或限流，播放全是 0，不能当作品表现算
         rows.append({"abnormal": sv is not None and sv != 102, "status_value": sv, "hour": hour, "title": r.get("title"), "date": date, "channel": h.get("channel") or name, "name": name,
                      "format": h.get("format") or "classic", "hook_type": h.get("hook_type") or "未标注",
-                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "fx": h.get("fx"), "m": met})
+                     "cue": ("有" if h.get("follow_cue") else "没有") if "follow_cue" in h else None,
+                     "ask_cue": ("有" if h.get("ask_cue") else "没有") if "ask_cue" in h else None, "ask_ab": ("有" if h.get("ask_options") else "没有") if "ask_options" in h else None, "next": "有" if h.get("next") else "没有", "seconds": h.get("seconds"), "fx": h.get("fx"), "m": met})
     return rows
 
 
@@ -130,6 +133,10 @@ def fmt(k, v):
         return "—"
     if k in ("like_rate", "follow_rate"):
         return f"{v:.2f}%"
+    if k == "completion":
+        return f"{v:.1f}%"
+    if k == "comment_rate":
+        return f"{v:.1f}‰"
     if k in ("bounce2s", "completion5s", "score"):
         return f"{v:.1f}%" if k != "score" else f"{v:+.1f}"
     if k == "avg_watch":
@@ -234,6 +241,13 @@ def main():
     md.append(table("中段提示", [x for x in cg2 if x[1]["n"]]) + "\n")
     ng = [(f"结尾「明天讲」预告：{k}", agg([r for r in recent if r["next"] == k and r["cue"] is not None])) for k in ("有", "没有")]
     md.append(table("下期预告", [x for x in ng if x[1]["n"]]) + "\n（只算 12-04 以后的作品；关注率差异小于 0.2 个百分点多半是偶然）\n")
+    md.append("\n## 互动问题（最近 28 天，看评论率 = 每千次播放的评论数）\n")
+    ag = [(f"中段提前亮出互动问题：{k}", agg([r for r in recent if r["ask_cue"] == k])) for k in ("有", "没有")]
+    bg = [(f"A / B 二选一选项：{k}", agg([r for r in recent if r["ask_ab"] == k])) for k in ("有", "没有")]
+    if any(x[1]["n"] for x in ag + bg):
+        md.append(table("互动问题", [x for x in ag + bg if x[1]["n"]]) + "\n（12-14 起才记录；两组都至少 3 期再看。评论率被一两条爆款带动时，去掉它再比一次）\n")
+    else:
+        md.append("还没有记录（12-14 起的作品才有）。\n")
     md.append("\n## 钩子类型（最近 28 天）\n")
     hg = [(h, agg([r for r in recent if r["hook_type"] == h])) for h in sorted({r["hook_type"] for r in recent})]
     md.append(table("钩子类型", hg) + "\n" + compare([x for x in hg if x[0] != "未标注"]) + "\n")
