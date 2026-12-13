@@ -584,6 +584,14 @@ def main():
         at = max(1.0, times[2][0] - 0.2)
         cues.inject(proj, at, cues.text_for(len(data["items"]), 1, SC.numbering(S)), FM.pick(data, S))
         print(f"中段关注提示：{at:.1f} 秒")
+    if data.get("ask_cue") and data.get("ask"):  # 互动问题提前亮出（对照实验，见 cues.py）
+        import cues
+        at = cues.ask_slot(times, bool(data.get("follow_cue")) and len(data["items"]) >= 2)
+        if at is not None:
+            cues.inject_ask(proj, at, tts.display_text(data["ask"]).strip(), ask_options(data), FM.pick(data, S))
+            print(f"互动问题提前亮出：{at:.1f} 秒")
+        else:
+            print("互动问题提前亮出：视频太短放不下，跳过")
     # 混音：背景音乐（人声出现时自动压低）+ 转场和关键词音效
     try:
         import mix as MX

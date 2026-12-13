@@ -136,6 +136,9 @@ def main():
     if "follow_cue" not in data:  # 中段关注提示：对照实验，一半作品加（见 tools/cues.py）
         import cues
         data["follow_cue"] = cues.decide(a.channel, D)
+    if "ask_cue" not in data:  # 互动问题提前亮出：对照实验，一半作品加
+        import cues
+        data["ask_cue"] = cues.decide_ask(a.channel, D, a.slot or "")
     pr = history.promise(a.channel, D)
     if pr and pr["topic"] not in json.dumps(data, ensure_ascii=False):
         res_warn = f"前一期预告过这一期讲「{pr['topic']}」，稿子里没找到这个词：预告必须兑现（topic / hook / headline 里写上它）"
