@@ -267,6 +267,25 @@ class Ctx:
         return "🎬 画面素材：" + "、".join(dict.fromkeys(self.credits)) + "（免版权素材，画面为示意，非事件现场）"
 
 
+def item_source(it):
+    """画面上显示的这一段来源：「来源：新华社、央视新闻」，最多两家，太长截断。"""
+    xs = [x.strip() for x in re.split(r"[、,，/;；]", str(it.get("source") or "")) if x.strip()]
+    return ("来源：" + "、".join(xs[:2]))[:20] if xs else ""
+
+
+def source_clips(data, S, starts, ends, cls, track=9):
+    """时事类频道（channel.json 的 "news": true）每段都在画面上标出具体来源。网信办要求时事内容「准确标注来源并显著展示」，
+    只写「公开报道」这类笼统说法会被按未规范标注处置。不是时事频道返回空串。"""
+    if not S.get("news"):
+        return ""
+    out = []
+    for i, it in enumerate(data.get("items") or []):
+        t = item_source(it)
+        if t and i < len(starts):
+            out.append(f'<div id="srcl{i}" class="clip {cls}" data-start="{T(starts[i])}" data-duration="{T(ends[i] - starts[i])}" data-track-index="{track}">{html.escape(t)}</div>')
+    return "".join(out)
+
+
 def _bg_layer(i, s, e, media):
     """背景层放在场景之外（规则：计时的 <video> 不能嵌在另一个计时元素里）。
     外层 div 不计时，只负责缓慢推近；遮罩单独计时。"""

@@ -72,6 +72,8 @@ def check(cid):
         warns.append("口号超过 12 个字，结尾的「关注我 · 每天…」按钮可能放不下")
     if isinstance(c.get("label"), str) and len(c["label"]) > 5:
         warns.append("label 超过 5 个字，开场标签行会拥挤")
+    if "news" in c and not isinstance(c["news"], bool):
+        errs.append("news 应为 true 或 false（时事类频道写 true：每段画面标具体来源、出片前按时事规则自检）")
     v = c.get("voice") or {}
     if not isinstance(v, dict):
         errs.append("voice 应为对象，例如 {\"mood\": \"平稳\"}")

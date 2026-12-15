@@ -100,6 +100,8 @@ BASE_CSS = """
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 1080px; height: 1920px; overflow: hidden; background: #05060f; }
       #root { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: "ZenHei", sans-serif; color: #fff; background: #05060f; }
+      .srcf { position: absolute; right: 170px; top: 112px; font-size: 24px; color: #fff; padding: 4px 14px; border-radius: 10px;
+              background: rgba(0,0,0,0.32); letter-spacing: 1px; white-space: nowrap; }
       #ailabel { position: absolute; left: 60px; top: 110px; font-size: 26px; color: rgba(255,255,255,0.9); padding: 5px 16px;
                  border: 2px solid rgba(255,255,255,0.5); border-radius: 12px; background: rgba(0,0,0,0.25); letter-spacing: 2px; }
       .fw { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
@@ -121,7 +123,9 @@ def _page(G, data, S, ctx, dur, times, css, body, js, extra_text=""):
     texts = (data["date"] + G.tts.display_text(data.get("intro", "")) + G.tts.display_text(data.get("outro", ""))
              + "".join(it["tag"] + it["title"] + G.tts.display_text(it["say"]) for it in data["items"])
              + G.tts.display_text(data.get("ask") or "") + "".join(G.ask_options(data)) + G.follow_text(S) + S["name"]
-             + G.CUE_CHARS + "内容由AI生成·示意画面关注我评论区打A或B告诉我答案是想一想" + "".join(ctx.chars) + extra_text)
+             + G.CUE_CHARS + "内容由AI生成·示意画面关注我评论区打A或B告诉我答案是想一想" + "".join(ctx.chars) + extra_text
+             + "".join(SC.item_source(it) for it in data["items"]))
+    _, starts, ends, _, _ = _layout(data, times)
     os.makedirs(f"{ctx.proj}/assets/fonts", exist_ok=True)
     G.subset_font("".join(sorted(set(texts))), f"{ctx.proj}/assets/fonts/zh.woff2")
     shutil.copy(G.GSAP, f"{ctx.proj}/assets/gsap.min.js")
@@ -139,6 +143,7 @@ def _page(G, data, S, ctx, dur, times, css, body, js, extra_text=""):
       <audio id="vo" class="clip" data-start="0" data-duration="{T(times[-1][1] + 0.05)}" src="assets/voice.wav"></audio>
 {body}
       <div id="ailabel" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="9">{ctx.ai_label()}</div>
+      {SC.source_clips(data, S, starts, ends, "srcf", 9)}
     </div>
     <script>
       const tl = gsap.timeline({{ paused: true }});

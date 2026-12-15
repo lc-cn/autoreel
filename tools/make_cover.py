@@ -318,7 +318,21 @@ def covers(data, color_of, S=None, still=None):
     style = pick_style(data, S, still is not None)
     fn = {"scene": lambda w, h: render_scene(data, w, h, still, S), "hook": lambda w, h: render_hook(data, w, h, color_of, S),
           "list": lambda w, h: render(data, w, h, color_of, S)}[style]
-    return {"portrait": b64jpeg(fn(1080, 1440)), "landscape": b64jpeg(fn(1440, 1080)), "style": style}
+    return {"portrait": b64jpeg(ai_stamp(fn(1080, 1440))), "landscape": b64jpeg(ai_stamp(fn(1440, 1080))), "style": style}
+
+
+def ai_stamp(img, text="AI生成"):
+    """封面右下角的小标识：封面也是生成的图片，按《人工智能生成合成内容标识办法》要显式标出。"""
+    img = img.convert("RGB")
+    d = ImageDraw.Draw(img, "RGBA")
+    f = _f(max(22, img.width // 40))
+    l, t, r, b = d.textbbox((0, 0), text, font=f)
+    pad = f.size // 2
+    x1, y1 = img.width - f.size, img.height - f.size
+    x0, y0 = x1 - (r - l) - 2 * pad, y1 - (b - t) - pad * 3 // 2
+    d.rounded_rectangle((x0, y0, x1, y1), radius=pad, fill=(0, 0, 0, 120))
+    d.text((x0 + pad - l, y0 + pad * 3 // 4 - t), text, font=f, fill=(255, 255, 255, 235))
+    return img
 
 
 if __name__ == "__main__":
