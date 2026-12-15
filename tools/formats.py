@@ -163,6 +163,7 @@ def build(fmt, G, data, times, dur, proj, spoken):
     S = G.series(data)
     ctx = SC.Ctx(proj, G.ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
     ctx.cast = data.get("cast") or {}
+    ctx.screen(data)
     fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft}[fmt]
     events, kinds = fn(G, S, ctx, data, times, dur, spoken)
     return ctx, events, kinds
