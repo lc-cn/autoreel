@@ -46,3 +46,4 @@
 - `tools/`：`make.py` 一条命令出片、`gen_hf.py` 生成工程、`tts.py` 配音、`notify.py` 通知、`setup.sh` 安装
 - `schedulers/`：没有内置定时任务的 AI 工具可用的定时方案（GitHub Actions、本机 cron / launchd）
 - `extension/`：浏览器插件
+- `docs/内容包.md`：clip- 分支里放什么、内容清单 `post.json` 的格式（发布端 PostDeck 按它读），`tools/manifest.py` 生成和校验
