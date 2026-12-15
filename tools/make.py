@@ -103,7 +103,7 @@ def push_and_notify(a, res, W, D, out, finish):
         extra = package_dir(a, W, D, meta)
         r = subprocess.run(["bash", os.path.join(HERE, "push_clip.sh"), a.channel, D, out, os.path.join(W, "发布信息.json"),
                             os.path.join(W, "抖音文案.txt")] + ([a.slot] if a.slot else []), cwd=ROOT,
-                           env={**ENV, **({"AUTOREEL_EXTRA_DIR": extra} if extra else {})}, capture_output=True, text=True)
+                           env={**{k: v for k, v in ENV.items() if k != "AUTOREEL_EXTRA_DIR"}, **({"AUTOREEL_EXTRA_DIR": extra} if extra else {})}, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"push_clip.sh 失败：\n{(r.stdout + r.stderr).strip()[-2000:]}")
         res["branch"] = f"clip-{D}-{a.channel}" + (f"-{a.slot}" if a.slot else "")

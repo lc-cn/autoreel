@@ -59,12 +59,23 @@ def publish_time(S, date):
     return at
 
 
+# 自影插件认识的平台（extension/shared.js 的 ORDER）
+EXT_PLATFORMS = ("douyin", "channels", "kuaishou")
+
+
 def suggest_plan(S, config, date, slot=None):
-    """按频道设置给一份建议排期：发往哪些账号、最早什么时候发。最终排期由上游（zhin 插件）定，这里只是建议。"""
-    sc = (S or {}).get("schedule") or {}
-    accounts = [a.get("id") for a in (config or {}).get("accounts") or [] if isinstance(a, dict) and a.get("id")]
-    targets = S.get("publish_to") if isinstance(S.get("publish_to"), list) and S.get("publish_to") else accounts
-    if sc.get("mode") == "live":  # 速递：收到就发，时分就是这一条的时间
+    """按频道设置给一份建议排期：发往哪些账号、最早什么时候发。最终排期由上游（zhin 插件）定，这里只是建议。
+    发往哪些账号和插件一致：publish_to 是列表就用它（空列表 = 哪也不发）；没写就是登记的全部账号（只算插件认识的平台）；
+    一个账号都没登记时插件按平台发，target 写平台 id。"""
+    S = S or {}
+    sc = S.get("schedule") or {}
+    accounts = [a.get("id") for a in (config or {}).get("accounts") or []
+                if isinstance(a, dict) and a.get("id") and a.get("platform") in EXT_PLATFORMS]
+    if isinstance(S.get("publish_to"), list):
+        targets = [t for t in S["publish_to"] if isinstance(t, str) and t]
+    else:
+        targets = accounts or list(EXT_PLATFORMS)
+    if sc.get("mode") == "live":  # 速递：收到就发（还受每天上限、间隔、夜间不发限制），时分只是参考
         hm = f"{slot[:2]}:{slot[2:]}" if slot else None
     else:
         hm = publish_time(S, date)
@@ -99,10 +110,10 @@ def new_doc(kind, S, date, slot=None, values=None, config=None, **extra):
 
 def files_of(doc):
     """清单里引用的所有文件路径（分支内相对路径）。"""
-    v = doc.get("values") or {}
+    v = doc.get("values") if isinstance(doc.get("values"), dict) else {}
     out = [v[k] for k in FILE_FIELDS if isinstance(v.get(k), str) and v.get(k)]
-    out += [p for p in v.get("images") or [] if isinstance(p, str)]
-    out += [p for p in (v.get("covers") or {}).values() if isinstance(p, str)]
+    out += [p for p in v.get("images") or [] if isinstance(p, str)] if isinstance(v.get("images"), list) else []
+    out += [p for p in v["covers"].values() if isinstance(p, str)] if isinstance(v.get("covers"), dict) else []
     return list(dict.fromkeys(out))
 
 
@@ -119,18 +130,23 @@ def validate(doc, base_dir=None):
         errs.append(f"schema 要是 {SCHEMA}")
     if doc.get("kind") not in KINDS:
         errs.append(f"kind 要是 {' / '.join(KINDS)} 之一")
-    m = TAG_RE.match(doc.get("id") or "")
+    m = TAG_RE.match(doc["id"]) if isinstance(doc.get("id"), str) else None
     if not m:
         errs.append("id 要是分支名 clip-<日期>-<频道>[-<时分>]")
     ch = doc.get("channel")
-    if not (isinstance(ch, dict) and isinstance(ch.get("id"), str) and ch.get("id")):
-        errs.append("channel.id 必填")
+    if not (isinstance(ch, dict) and isinstance(ch.get("id"), str) and re.match(r"^[a-z0-9_]+$", ch["id"])):
+        errs.append("channel.id 必填，只能是小写字母、数字、下划线")
     elif m and m[2] != ch["id"]:
         errs.append("channel.id 和分支名里的频道不一致")
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", str(doc.get("date") or "")):
         errs.append("date 要是 YYYY-MM-DD")
     elif m and m[1] != doc["date"]:
         errs.append("date 和分支名里的日期不一致")
+    sl = doc.get("slot")
+    if sl is not None and not (isinstance(sl, str) and re.match(r"^\d{2}:\d{2}$", sl)):
+        errs.append("slot 要是 HH:MM 或 null")
+    elif m and (f"{m[3]}:{m[4]}" if m[3] else None) != sl:
+        errs.append("slot 和分支名里的时分不一致")
     rev = doc.get("revision", 1)
     if not (isinstance(rev, int) and not isinstance(rev, bool) and rev >= 1):
         errs.append("revision 要是从 1 开始的整数")
@@ -151,34 +167,39 @@ def validate(doc, base_dir=None):
     for k in LIST_FIELDS + ("images",):
         if not isinstance(v.get(k, []), list) or not all(isinstance(x, str) for x in v.get(k, [])):
             errs.append(f"values.{k} 要是文字数组")
-    for p in v.get("images") or []:
+    for p in v.get("images") if isinstance(v.get("images"), list) else []:
         if not _safe_path(p):
             errs.append(f"values.images 里的 {p} 不是分支里的相对路径")
     if v.get("covers") is not None and not (isinstance(v["covers"], dict) and all(_safe_path(p) for p in v["covers"].values())):
         errs.append("values.covers 要是 {比例: 相对路径}")
     kind = doc.get("kind")
+    txt = lambda k: v.get(k) if isinstance(v.get(k), str) else ""  # noqa: E731
     if kind == "video" and not v.get("video"):
         errs.append("视频期要有 values.video")
-    if kind == "article" and not (v.get("body") or "").strip():
+    if kind == "article" and not txt("body").strip():
         errs.append("长文要有 values.body")
     if kind == "note" and not v.get("images"):
         errs.append("图文要有 values.images")
-    if kind == "text" and not (v.get("shortBody") or "").strip():
+    if kind == "text" and not txt("shortBody").strip():
         errs.append("短文案要有 values.shortBody")
     pub = doc.get("publish")
     if not isinstance(pub, dict) or pub.get("publisher") not in PUBLISHERS:
         errs.append(f"publish.publisher 要是 {' / '.join(PUBLISHERS)} 之一")
     else:
-        for i, step in enumerate(pub.get("plan") or []):
+        if not isinstance(pub.get("plan", []), list):
+            errs.append("publish.plan 要是数组")
+        for i, step in enumerate(pub.get("plan") if isinstance(pub.get("plan"), list) else []):
             if not (isinstance(step, dict) and isinstance(step.get("target"), str) and step["target"]):
                 errs.append(f"publish.plan[{i}].target 必填")
             nb = step.get("not_before") if isinstance(step, dict) else None
             if nb is not None:
                 try:
-                    datetime.datetime.fromisoformat(nb)
+                    ok = datetime.datetime.fromisoformat(nb).tzinfo is not None
                 except (TypeError, ValueError):
+                    ok = False
+                if not ok:
                     errs.append(f"publish.plan[{i}].not_before 要是带时区的 ISO 时间或 null")
-    if base_dir:
+    if base_dir and not errs:
         for p in files_of(doc):
             if _safe_path(p) and not os.path.isfile(os.path.join(base_dir, p)):
                 errs.append(f"引用的文件不存在：{p}")

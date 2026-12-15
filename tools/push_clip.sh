@@ -13,18 +13,21 @@ if [ -n "$SL" ]; then [[ "$SL" =~ ^[0-9]{4}$ ]] || { echo "时分格式不对（
 for f in "$V" "$M" "$C"; do [ -s "$f" ] || { echo "文件不存在或为空：$f"; exit 2; }; done
 cd "$(git rev-parse --show-toplevel)"
 if git ls-remote --exit-code --heads origin "$B" >/dev/null 2>&1; then echo "远端已有 $B，跳过（不覆盖）"; exit 0; fi
-entries=$(printf "100644 blob %s\tcaption.txt\n100644 blob %s\tmeta.json\n100644 blob %s\tvideo.mp4\n" \
+base=$(printf "100644 blob %s\tcaption.txt\n100644 blob %s\tmeta.json\n100644 blob %s\tvideo.mp4\n" \
   "$(git hash-object -w "$C")" "$(git hash-object -w "$M")" "$(git hash-object -w "$V")")
+entries="$base"
 if [ -n "${AUTOREEL_EXTRA_DIR:-}" ] && [ -d "$AUTOREEL_EXTRA_DIR" ]; then
   for f in "$AUTOREEL_EXTRA_DIR"/*; do
     n=$(basename "$f")
     [ -f "$f" ] || continue
     case "$n" in caption.txt|meta.json|video.mp4|status.json) continue;; esac
     [[ "$n" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "跳过文件名不规范的附加文件：$n"; continue; }
-    entries="$entries"$'\n'"$(printf "100644 blob %s\t%s" "$(git hash-object -w "$f")" "$n")"
+    h=$(git hash-object -w "$f") || { echo "跳过附加文件（写不进 git）：$n"; continue; }
+    entries="$entries"$'\n'"$(printf "100644 blob %s\t%s" "$h" "$n")"
   done
 fi
-tree=$(printf "%s\n" "$entries" | git mktree)
+# 附加文件出任何问题都不能挡住推送：建不出 tree 就只推原来那三个文件
+tree=$(printf "%s\n" "$entries" | git mktree) || tree=$(printf "%s\n" "$base" | git mktree)
 commit=$(git -c user.name="autoreel-bot" -c user.email="autoreel-bot@users.noreply.github.com" commit-tree "$tree" -m "$B")
 git push origin "$commit:refs/heads/$B"
 echo "已推送 $B（$(du -h "$V" | cut -f1)）"
