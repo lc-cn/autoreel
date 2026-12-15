@@ -65,7 +65,7 @@ EXT_PLATFORMS = ("douyin", "channels", "kuaishou")
 
 def suggest_plan(S, config, date, slot=None, kind="video"):
     """按频道设置给一份建议排期：发往哪些账号、最早什么时候发。最终排期由上游（zhin 插件）定，这里只是建议。
-    发往哪些账号和插件一致：publish_to 是列表就用它（空列表 = 哪也不发）；没写就是登记的全部账号（只算插件认识的平台）；
+    发往哪些账号和插件一致：publish_to 是列表就用它（视频频道空列表 = 插件哪也不发）；没写就是登记的全部账号（只算插件认识的平台）；
     一个账号都没登记时插件按平台发，target 写平台 id。
     非视频频道没写 publish_to 时不给目标（插件那些账号是视频平台的），由上游或 PostDeck 决定发到哪。"""
     S = S or {}

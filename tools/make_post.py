@@ -2,7 +2,7 @@
 
 长文（article）、图文笔记（note）、短文案（text）都用它，视频仍用 make.py。分工和 make.py 一样：
 你（AI）按频道 brief.md 写稿子，脚本负责检查、配图、打包和推送。
-    python3 tools/make_post.py <频道id> <post-src.json> [--date YYYY-MM-DD] [--slot HHMM] [--order ord-…]
+    python3 tools/make_post.py <频道id> <post-src.json> [--date YYYY-MM-DD] [--slot HHMM] [--order-file 生产单.json]
     python3 tools/make_post.py <频道id> <post-src.json> --date YYYY-MM-DD --push-only [--notify]   # 看过检查图后推送
 
 稿子格式（post-src.json，只有 title 必填，其他按类型要求）：
@@ -13,7 +13,7 @@
   "body": "Markdown 正文",                  长文必填
   "shortBody": "…",                        图文笔记的正文、短文案必填；长文可以写一段用来发微博
   "cover": { "hook": "封面大字，可以用 | 分行", "sub": "封面小字" },   可省略，默认用标题
-  "cards": [ { "title": "卡片标题", "text": "卡片正文" } ],         图文笔记必填 3–9 张；长文可选
+  "cards": [ { "title": "卡片标题", "text": "卡片正文" } ],         图文笔记必填 3–9 张；长文可选（标题 ≤24 字，正文 ≤120 字）
   "tags": [], "topics": [], "keywords": [], "sources": ["…"]
 }
 
@@ -45,6 +45,7 @@ LIMITS = {
     "text_body": [60, 300],   # 短文案
     "cards": [3, 9],
     "card_text": 120,       # 每张卡片正文上限（放得下、看得清）
+    "card_title": 24,
 }
 KIND_NAME = {"article": "长文", "note": "图文", "text": "短文案"}
 
@@ -106,6 +107,10 @@ def check(src, S, kind):
     for i, c in enumerate(cards):
         if not str(c.get("title") or "").strip():
             P.append(f"第 {i + 1} 张卡片没有标题")
+        elif clen(c.get("title")) > lim["card_title"]:
+            P.append(f"第 {i + 1} 张卡片标题 {clen(c.get('title'))} 字，超过 {lim['card_title']} 字")
+        if str(c.get("text") or "").count("\n") > 6:
+            P.append(f"第 {i + 1} 张卡片正文换行太多（最多 7 行），放不下")
         if clen(c.get("text")) > lim["card_text"]:
             P.append(f"第 {i + 1} 张卡片正文 {clen(c.get('text'))} 字，超过 {lim['card_text']} 字（放不下）")
     if S.get("news") and not [s for s in src.get("sources") or [] if str(s).strip()]:
@@ -146,7 +151,13 @@ def wrap(d, text, font, max_w):
     lines = []
     for para in str(text or "").split("\n"):
         cur = ""
+        toks = []
         for tok in re.findall(r"[A-Za-z0-9_.\-/:#@+%]+|\s+|.", para):
+            if d.textlength(tok, font=font) > max_w:  # 比一行还宽的英文串（长网址）按字符拆
+                toks += list(tok)
+            else:
+                toks.append(tok)
+        for tok in toks:
             if d.textlength(cur + tok, font=font) <= max_w or not cur:
                 cur += tok
             else:
@@ -206,11 +217,11 @@ def render_card(S, card, i, n, w=1080, h=1440):
     tlines = wrap(d, card.get("title"), _f(tsize), inner - 30)
     max_h = h * 0.74 - 120 - len(tlines) * tsize * 1.3 - 40
     bsize = 60
-    while bsize > 30 and len(wrap(d, card.get("text"), _f(bsize), inner)) * bsize * 1.6 > max_h:
+    while bsize > 24 and len(wrap(d, card.get("text"), _f(bsize), inner)) * bsize * 1.6 > max_h:
         bsize -= 2
     blines = wrap(d, card.get("text"), _f(bsize), inner) if str(card.get("text") or "").strip() else []
     content = len(tlines) * tsize * 1.3 + (40 + len(blines) * bsize * 1.6 if blines else 0)
-    box = max(content + 120, h * 0.42)
+    box = min(max(content + 120, h * 0.42), h * 0.8)
     top = int(h * 0.53 - box / 2)
     d.rounded_rectangle((pad - 20, top, w - pad + 20, top + box), 36, fill=(255, 255, 255, 236))
     y = top + (box - content) / 2
@@ -225,10 +236,10 @@ def render_card(S, card, i, n, w=1080, h=1440):
     return ai_stamp(img)
 
 
-def build_package(S, cfg, src, kind, D, slot, order_id, pkg):
+def build_package(S, cfg, src, kind, D, slot, order_id, pkg, plan=None):
     """在 pkg 目录里生成封面、卡片和 post.json。返回清单。"""
     shutil.rmtree(pkg, ignore_errors=True)
-    os.makedirs(os.path.join(pkg, "images"))
+    os.makedirs(pkg)
     cv = src.get("cover") or {}
     hook = cv.get("hook") or src.get("shortTitle") or src.get("title")
     sub = cv.get("sub") or (S.get("slogan") or "")
@@ -238,6 +249,8 @@ def build_package(S, cfg, src, kind, D, slot, order_id, pkg):
         covers[ratio] = name
     cards = src.get("cards") or []
     images = []
+    if cards:
+        os.makedirs(os.path.join(pkg, "images"))
     for i, c in enumerate(cards, 1):
         name = f"images/{i:02d}.jpg"
         render_card(S, c, i, len(cards)).save(os.path.join(pkg, name), quality=90)
@@ -255,14 +268,16 @@ def build_package(S, cfg, src, kind, D, slot, order_id, pkg):
         "images": images, "tags": src.get("tags") or [], "topics": src.get("topics") or [], "keywords": src.get("keywords") or [],
     }
     doc = manifest.new_doc(kind, S, D, slot, values, cfg, sources=src.get("sources") or [], order_id=order_id)
+    if isinstance(plan, list):  # 生产单指定了排期
+        doc["publish"]["plan"], doc["publish"]["plan_source"] = plan, "order"
     manifest.write(doc, pkg)
     return doc
 
 
 # ───── 推送 ─────
 
-def git(*args, input_=None, cwd=ROOT):
-    r = subprocess.run(["git", *args], cwd=cwd, input=input_, capture_output=True, text=True)
+def git(*args, input_=None, cwd=None):
+    r = subprocess.run(["git", *args], cwd=cwd or ROOT, input=input_, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args[:2])} 失败：{r.stderr.strip()[-500:]}")
     return r.stdout.strip()
@@ -274,17 +289,20 @@ def tree_of(path):
     for n in sorted(os.listdir(path)):
         p = os.path.join(path, n)
         if os.path.isdir(p):
-            lines.append(f"040000 tree {tree_of(p)}\t{n}")
+            if any(os.scandir(p)):  # 空目录 git 里放不了，跳过
+                lines.append(f"040000 tree {tree_of(p)}\t{n}")
         elif os.path.isfile(p):
             lines.append(f"100644 blob {git('hash-object', '-w', p)}\t{n}")
     return git("mktree", input_="\n".join(lines) + "\n")
 
 
 def push_package(branch, pkg):
-    """推到 clip- 分支（不切换分支、不动工作区）。远端已有就跳过，不覆盖。"""
-    r = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", "origin", branch], cwd=ROOT, capture_output=True)
+    """推到 clip- 分支（不切换分支、不动工作区）。远端已有就跳过、不覆盖，返回 None。"""
+    r = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", "origin", branch], cwd=ROOT, capture_output=True, text=True)
     if r.returncode == 0:
-        return f"远端已有 {branch}，跳过（不覆盖）"
+        return None
+    if r.returncode != 2:  # 2 = 远端没有这个分支；其他是网络或权限问题
+        raise RuntimeError(f"查不了远端分支：{r.stderr.strip()[-300:]}")
     commit = git("-c", "user.name=autoreel-bot", "-c", "user.email=autoreel-bot@users.noreply.github.com", "commit-tree", tree_of(pkg), "-m", branch)
     git("push", "origin", f"{commit}:refs/heads/{branch}")
     return f"已推送 {branch}"
@@ -297,6 +315,7 @@ def main():
     ap.add_argument("--date", help="发布日 YYYY-MM-DD（北京时间），默认今天")
     ap.add_argument("--slot", help="一天多条时这一条的时分 HHMM，分支 clip-<日期>-<频道>-<HHMM>")
     ap.add_argument("--order", help="生产单 id，写进 post.json 的 order_id")
+    ap.add_argument("--order-file", help="生产单 JSON（autoreel.order/1）：取它的 id 和指定排期 publish.plan")
     ap.add_argument("--work", help="工作目录")
     ap.add_argument("--push", action="store_true", help="检查通过就直接推送（不看检查图，不建议）")
     ap.add_argument("--push-only", action="store_true", help="不重新生成，把上一次通过检查的内容包推送出去")
@@ -310,6 +329,10 @@ def main():
     kind = src.get("kind") or manifest.kind_of(S)
     if kind not in KIND_NAME:
         raise SystemExit(f"make_post.py 只做长文、图文、短文案（kind = article / note / text），{kind} 用 make.py")
+    order = json.load(open(a.order_file, encoding="utf-8")) if a.order_file else {}
+    if order and order.get("action", "produce") != "produce":
+        raise SystemExit(f"make_post.py 还不支持 action = {order.get('action')}：照实回报失败，不要手动改分支")
+    order_id = a.order or order.get("id")
     D = a.date or beijing_today()
     W = a.work or os.path.join(tempfile.gettempdir(), "autoreel-work", f"{a.channel}-{D}" + (f"-{a.slot}" if a.slot else ""))
     os.makedirs(W, exist_ok=True)
@@ -331,7 +354,7 @@ def main():
             print(f"需要改稿：改好 {a.src} 再运行")
             finish(2)
         json.dump(src, open(os.path.join(W, "post-src.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        doc = build_package(S, cfg, src, kind, D, a.slot, a.order, pkg)
+        doc = build_package(S, cfg, src, kind, D, a.slot, order_id, pkg, (order.get("publish") or {}).get("plan"))
         res["ok"] = True
         shown = [os.path.join(pkg, p) for p in manifest.files_of(doc)]
         print(f"✓ {KIND_NAME[kind]}「{doc['values']['title']}」内容包在 {pkg}")
@@ -347,24 +370,27 @@ def main():
             res["problems"].append(f"{W} 里没有通过检查的内容包：先不带 --push-only 运行一次")
             print("✗ " + res["problems"][-1])
             finish(2)
-        res["ok"] = True
         errs = manifest.validate(doc, pkg)
         if errs:
             res["problems"] += errs
             print("✗ " + "；".join(errs))
             finish(2)
+        res["ok"] = True
     branch = doc["id"]
     res["branch"] = branch
     res["pushed"] = push_package(branch, pkg)
+    if not res["pushed"]:
+        res["skipped"] = f"远端已有 {branch}，跳过（不覆盖，里面可能有发布结果 status.json）"
+        print(res["skipped"])
+        finish(0)
     print(res["pushed"])
-    if res["pushed"].startswith("已推送"):
-        try:  # 记进发布记录（默认分支 history/发布记录.jsonl），以后选题先查它，避免重复
-            import history
-            history.add_post(doc)
-            res["history"] = history.commit_push()
-        except Exception as e:  # 记录失败不影响已经推送的内容
-            res["history"] = f"发布记录没写上：{e}"
-        print(res["history"])
+    try:  # 记进发布记录（默认分支 history/发布记录.jsonl），以后选题先查它，避免重复
+        import history
+        history.add_post(doc)
+        res["history"] = history.commit_push()
+    except Exception as e:  # 记录失败不影响已经推送的内容
+        res["history"] = f"发布记录没写上：{e}"
+    print(res["history"])
     if a.notify:
         import notify
         msg = f"{doc['values']['title']}\n{KIND_NAME[kind]}，已推送 {branch}"

@@ -140,6 +140,8 @@ def main():
     if not os.path.isfile(os.path.join(ch_dir, "channel.json")):
         raise SystemExit(f"没有这个频道：{a.channel}")
     S = json.load(open(os.path.join(ch_dir, "channel.json"), encoding="utf-8"))
+    if S.get("kind", "video") != "video":
+        raise SystemExit(f"{a.channel} 是图文类频道（kind = {S['kind']}），用 tools/make_post.py 出稿")
     data = json.load(open(a.script, encoding="utf-8"))
     if data.get("channel", a.channel) != a.channel:
         raise SystemExit(f"稿子里的 channel 是 {data.get('channel')}，和命令里的 {a.channel} 不一致")

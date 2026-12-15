@@ -35,7 +35,7 @@
 ## 出稿
 
 ```bash
-python3 tools/make_post.py release $W/post-src.json --date <发布日> [--order <生产单 id>]
+python3 tools/make_post.py release $W/post-src.json --date <发布日> --work $W [--order-file $W/order.json]
 ```
 
 返回 2 就按提示改稿再跑。通过后逐张看 `$W/内容包/` 里的封面和卡片（字有没有溢出、有没有错字），没问题再 `--push-only --notify`。

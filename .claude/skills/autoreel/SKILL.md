@@ -17,11 +17,11 @@ description: 自影 AutoReel 自动成片流水线：找方向 → 写文案 →
 长文、图文笔记、短文案频道不做视频，流程短很多，**不走下面的第 0–5 步**，照这里做：
 
 1. 准备：和第 0 步第 1、2、6、7 条一样（拉默认分支、读 config / channel.json / brief.md、读经验库、查发布记录避免重复选题）。`tools/setup.sh` 只在没有中文字体（`/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc`）或 Python 没装 Pillow 时才需要跑。分支已存在就跳过，不覆盖。
-2. 有生产单（`autoreel.order/1`，格式见 `docs/内容包.md`）就照单做：`input` 是素材，`note` 是在 brief 之上的额外要求，`id` 推送时用 `--order` 带上。生产单的 `action` 是 `revise` 时，先看 `docs/内容包.md` 里改稿的规则。
+2. 有生产单（`autoreel.order/1`，格式见 `docs/内容包.md`）就照单做：`input` 是素材，`note` 是在 brief 之上的额外要求。把生产单存成 `$W/order.json`，出稿和推送时都带上 `--order-file $W/order.json`（脚本会写上生产单 id 和指定排期）。`action` 是 `revise`（改稿）的暂时不支持：不要手动改分支，汇报「改稿还不支持」并结束。
 3. 按 brief.md 找素材、核实事实、写稿子 `$W/post-src.json`（格式见 `tools/make_post.py` 开头的说明）。
-4. 出稿：`python3 $REPO/tools/make_post.py <id> $W/post-src.json --date <日期> --work $W [--order <生产单 id>]`。返回 2 就按输出改稿再跑。
+4. 出稿：`python3 $REPO/tools/make_post.py <id> $W/post-src.json --date <日期> --work $W [--order-file $W/order.json]`。返回 2 就按输出改稿再跑。
 5. 看图：逐张看 `$W/内容包/` 里的封面和卡片（字有没有溢出、错字、排版挤不挤），有问题改稿重跑。
-6. 推送并通知：`python3 $REPO/tools/make_post.py <id> $W/post-src.json --date <日期> --work $W --push-only --notify`。发布由 PostDeck 完成，这里不碰任何平台。
+6. 推送并通知：`python3 $REPO/tools/make_post.py <id> $W/post-src.json --date <日期> --work $W --push-only --notify`（说「远端已有」就是这一期之前推过了，不覆盖、不算失败）。发布由 PostDeck 完成，这里不碰任何平台。
 7. 汇报：标题、类型、分支名、几张图，以及检查时的提醒。
 
 ## 第 0 步：准备

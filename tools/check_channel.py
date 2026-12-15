@@ -77,6 +77,9 @@ def check(cid):
             errs.append("post 应为对象，例如 {\"limits\": {\"body\": [1500, 6000]}}")
         if not os.path.exists(os.path.join(d, "brief.md")):
             errs.append("缺少 brief.md（写稿规则）")
+        cfgf = os.path.join(ROOT, "autoreel.config.json")
+        if os.path.exists(cfgf) and cid not in (json.load(open(cfgf, encoding="utf-8")).get("channels") or []):
+            warns.append("这个频道还没有在 autoreel.config.json 的 channels 里启用（启用前先确认浏览器里的自影插件已升级到 3.0.2）")
         return errs, warns, c
     for k in ("name", "slogan", "label", "deco", "src", "intro", "outro", "collection"):
         need(k, str)
@@ -204,6 +207,8 @@ def preview(cid, out, palette=None):
     import gen_hf
     from make_cover import render
     c = gen_hf.CHANNELS[cid]
+    if c.get("kind", "video") != "video":
+        raise SystemExit(f"{cid} 是图文类频道，封面和卡片预览用 tools/make_post.py 出一份试稿看")
     if palette:
         pal = json.load(open(os.path.join(HERE, "palettes.json"), encoding="utf-8"))[palette]
         c.update({k: v for k, v in pal.items() if k != "mood"})
