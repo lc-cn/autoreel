@@ -171,6 +171,17 @@ class Ctx:
         self.used.append({"file": f"assets/media/t{i}.mp4", "query": "卡通", "where": where, "toon": True})
         return f"assets/media/t{i}.mp4"
 
+    def ai_label(self):
+        """左上角常驻标识。用了实拍素材（不含卡通）就加「示意画面」：素材库的镜头不是事件现场，
+        不标的话平台会按“拼凑资料画面”判成不适宜展示，整期限流。"""
+        return "内容由AI生成 · 示意画面" if any(not u.get("toon") for u in self.used) else "内容由AI生成"
+
+    def credit_line(self):
+        """文案里的素材署名行；没用实拍素材返回空串。"""
+        if not self.credits:
+            return ""
+        return "🎬 画面素材：" + "、".join(dict.fromkeys(self.credits)) + "（免版权素材，画面为示意，非事件现场）"
+
 
 def _bg_layer(i, s, e, media):
     """背景层放在场景之外（规则：计时的 <video> 不能嵌在另一个计时元素里）。
