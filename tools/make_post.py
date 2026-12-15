@@ -383,7 +383,13 @@ def main():
         res["ok"] = True
     branch = doc["id"]
     res["branch"] = branch
-    res["pushed"] = push_package(branch, pkg)
+    try:
+        res["pushed"] = push_package(branch, pkg)
+    except Exception as e:  # 网络、权限、git 出错：照实记下，按失败退出（带 --notify 会发失败通知）
+        res["problems"].append(f"推送失败：{e}")
+        print("✗ " + res["problems"][-1])
+        a.push_only = True  # --push 直接推送失败也通知
+        finish(2)
     if not res["pushed"]:
         res["skipped"] = f"远端已有 {branch}，跳过（不覆盖，里面可能有发布结果 status.json）"
         print(res["skipped"])
