@@ -63,16 +63,19 @@ def publish_time(S, date):
 EXT_PLATFORMS = ("douyin", "channels", "kuaishou")
 
 
-def suggest_plan(S, config, date, slot=None):
+def suggest_plan(S, config, date, slot=None, kind="video"):
     """按频道设置给一份建议排期：发往哪些账号、最早什么时候发。最终排期由上游（zhin 插件）定，这里只是建议。
-    发往哪些账号和插件一致：publish_to 是列表就用它（空列表 = 哪也不发）；没写就是登记的全部账号（只算插件认识的平台）；
-    一个账号都没登记时插件按平台发，target 写平台 id。"""
+    发往哪些账号和插件一致：publish_to 是列表就用它（视频频道空列表 = 插件哪也不发）；没写就是登记的全部账号（只算插件认识的平台）；
+    一个账号都没登记时插件按平台发，target 写平台 id。
+    非视频频道没写 publish_to 时不给目标（插件那些账号是视频平台的），由上游或 PostDeck 决定发到哪。"""
     S = S or {}
     sc = S.get("schedule") or {}
     accounts = [a.get("id") for a in (config or {}).get("accounts") or []
                 if isinstance(a, dict) and a.get("id") and a.get("platform") in EXT_PLATFORMS]
     if isinstance(S.get("publish_to"), list):
         targets = [t for t in S["publish_to"] if isinstance(t, str) and t]
+    elif kind != "video":
+        targets = []
     else:
         targets = accounts or list(EXT_PLATFORMS)
     if sc.get("mode") == "live":  # 速递：收到就发（还受每天上限、间隔、夜间不发限制），时分只是参考
@@ -102,7 +105,7 @@ def new_doc(kind, S, date, slot=None, values=None, config=None, **extra):
         "declaration": ((config or {}).get("publish") or {}).get("declaration", "内容由AI生成"),
         "collection": S.get("collection") or S.get("name") or S["id"],
         "sources": [],
-        "publish": {"publisher": publisher_of(S, kind), "plan": suggest_plan(S, config or {}, date, slot), "plan_source": "channel"},
+        "publish": {"publisher": publisher_of(S, kind), "plan": suggest_plan(S, config or {}, date, slot, kind), "plan_source": "channel"},
     }
     doc.update(extra)
     return doc
