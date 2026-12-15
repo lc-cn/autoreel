@@ -9,12 +9,49 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.parse
 import urllib.request
 
 UA = {"User-Agent": "ziying-autoreel/1.0"}
+
+# 平台会把这些画面判为「不适宜展示的内容·画面」，还会连带限流整个账号（2026-12 一期讲病死猪的稿子用了实拍画面后，
+# 账号大部分作品被限为仅互关可见）。搜索词、素材标签或素材页面地址里出现这些词就不用这段素材，宁可退回文字画面。
+# 按整词匹配，结尾带 \w* 的是词根（injur\w* 同时挡住 injured / injury）。
+_SENSITIVE = [
+    # 病死、受伤的动物，屠宰
+    r"dead", r"death", r"dying", r"die[sd]?", r"sick\w*", r"ill", r"disease[sd]?", r"infect\w*", r"epidemic",
+    r"plague", r"swine fever", r"bird flu", r"carcass\w*", r"roadkill", r"rott(?:ing|en)", r"decay\w*",
+    r"slaughter\w*", r"butcher\w*", r"abattoir", r"kill\w*", r"hunt(?:ing|er|ers)?", r"poach\w*", r"cull\w*",
+    r"euthan\w*", r"injur\w*", r"wound\w*", r"hurt", r"limp\w*", r"starv\w*", r"abuse[ds]?", r"cruel\w*",
+    r"veterinar\w*", r"vet clinic",
+    # 事故、灾害现场
+    r"accidents?", r"car crash\w*", r"plane crash\w*", r"crash site", r"wreck\w*", r"collisions?", r"derail\w*",
+    r"disasters?", r"earthquakes?", r"tsunamis?", r"landslides?", r"mudslides?", r"flood(?:ed|ing|s)?", r"wildfires?",
+    r"house fire", r"burning (?:house|building|car)s?", r"explosions?", r"rubble", r"collaps\w*", r"ruins?", r"debris",
+    r"aftermath", r"storm damage", r"tornado\w*", r"hurricanes?", r"rescu\w*", r"evacuat\w*", r"victims?",
+    r"wars?", r"bomb\w*", r"guns?", r"weapons?", r"riots?", r"police tape", r"crime scene",
+    # 血腥、尸体
+    r"blood\w*", r"gore", r"corpses?", r"body bags?", r"cadavers?", r"skulls?", r"skeletons?", r"funerals?",
+    r"coffins?", r"caskets?", r"graves?", r"graveyard", r"cemeter\w*", r"morgue", r"mourn\w*", r"vomit\w*", r"suicide",
+    # 医疗创伤
+    r"surgery", r"surgical", r"surgeons?", r"operating (?:room|theater|table)", r"emergency room", r"icu",
+    r"ambulances?", r"patients?", r"hospital bed", r"injections?", r"syringes?", r"bandage\w*", r"scars?",
+    r"stitches", r"fractur\w*", r"burn victim",
+]
+_SENSITIVE_RE = re.compile(r"\b(?:" + "|".join(_SENSITIVE) + r")\b", re.I)
+_SENSITIVE_ZH = re.compile(r"病死|死猪|死亡|尸|血|受伤|伤口|事故|灾|地震|洪水|火灾|爆炸|屠宰|宰杀|手术|急救|救护|葬|墓")
+
+
+def sensitive(text):
+    """命中的敏感词，没有就返回 None。text 可以是搜索词、素材标签或素材页面地址。"""
+    if not text:
+        return None
+    t = re.sub(r"[-_/,]+", " ", str(text))  # 页面地址里的 a-dead-fish-123 也要认出来
+    m = _SENSITIVE_RE.search(t) or _SENSITIVE_ZH.search(t)
+    return m.group(0) if m else None
 
 
 def _get(url, headers=None, timeout=30):
@@ -35,7 +72,8 @@ def _pexels(query, seconds):
         files.sort(key=lambda f: abs(f.get("height", 0) - 1920))
         if files:
             out.append({"src": files[0]["link"], "dur": v.get("duration", 0), "source": "Pexels",
-                        "author": (v.get("user") or {}).get("name", ""), "url": v.get("url", "")})
+                        "author": (v.get("user") or {}).get("name", ""), "url": v.get("url", ""),
+                        "desc": " ".join(str(t) for t in (v.get("tags") or []))})
     return out
 
 
@@ -51,7 +89,7 @@ def _pixabay(query, seconds):
         f = next((vids[k] for k in ("large", "medium") if vids.get(k, {}).get("url") and vids[k].get("height", 0) >= 1080), None)
         if f:
             out.append({"src": f["url"], "dur": v.get("duration", 0), "source": "Pixabay", "author": v.get("user", ""),
-                        "url": v.get("pageURL", ""), "portrait": f.get("height", 0) > f.get("width", 0)})
+                        "url": v.get("pageURL", ""), "desc": v.get("tags", ""), "portrait": f.get("height", 0) > f.get("width", 0)})
     out.sort(key=lambda x: not x.get("portrait"))  # 竖屏优先
     return out
 
@@ -69,8 +107,13 @@ def _normalize(src, seconds, out):
 
 
 def fetch(query, seconds, out_path, cache_dir, exclude=()):
-    """exclude：这一期已经用过的素材页面地址，同一段素材不在一期里出现两次。"""
+    """exclude：这一期已经用过的素材页面地址，同一段素材不在一期里出现两次。
+    搜索词或素材本身涉及敏感画面（见 _SENSITIVE）时不取，返回 None，调用方会退回文字画面。"""
     if not query:
+        return None
+    hit = sensitive(query)
+    if hit:
+        print(f"素材：「{query}」含敏感词「{hit}」，不搜实拍", file=sys.stderr)
         return None
     fake = os.environ.get("AUTOREEL_FAKE_FOOTAGE")  # 仅用于测试：用本地视频代替网络素材
     if fake:
@@ -82,7 +125,7 @@ def fetch(query, seconds, out_path, cache_dir, exclude=()):
     meta_f = cached + ".json"
     if os.path.exists(cached) and os.path.exists(meta_f):
         info = json.load(open(meta_f))
-        if info.get("url") not in exclude:
+        if info.get("url") not in exclude and not (sensitive(info.get("url")) or sensitive(info.get("desc"))):
             _copy(cached, out_path)
             return {**info, "path": out_path}
     for finder in (_pexels, _pixabay):
@@ -93,12 +136,17 @@ def fetch(query, seconds, out_path, cache_dir, exclude=()):
             continue
         cands.sort(key=lambda c: c["dur"] < seconds)  # 够长的优先
         cands = [c for c in cands if c.get("url") not in exclude]
+        bad = [c for c in cands if sensitive(c.get("url")) or sensitive(c.get("desc"))]
+        if bad:
+            why = sensitive(bad[0].get("url")) or sensitive(bad[0].get("desc"))
+            print(f"素材：「{query}」跳过 {len(bad)} 段敏感画面（{why}）", file=sys.stderr)
+            cands = [c for c in cands if c not in bad]
         for c in cands[:3]:
             raw = cached + ".raw"
             try:
                 open(raw, "wb").write(_get(c["src"], timeout=120))
                 _normalize(raw, seconds, cached)
-                info = {k: c[k] for k in ("source", "author", "url")}
+                info = {k: c.get(k, "") for k in ("source", "author", "url", "desc")}
                 json.dump(info, open(meta_f, "w"), ensure_ascii=False)
                 _copy(cached, out_path)
                 print(f"素材：「{query}」← {c['source']} · {c['author']}", file=sys.stderr)

@@ -17,6 +17,7 @@
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -168,6 +169,12 @@ def _exit_js(i, e, sel):
     return f'tl.to("{sel}", {{y: -60, opacity: 0, duration: 0.2, ease: "power2.in"}}, {T(e - 0.2)});'
 
 
+# 口播讲到这些内容的段落不配实拍：平台对病死或受伤的动物、事故灾害现场、血腥、尸体、医疗创伤画面会限流整个账号。
+_RISKY_ZH = re.compile(r"病死|濒死|病猪|死猪|死禽|疫情|瘟|屠宰|宰杀|虐待|遇难|罹难|身亡|死亡|丧生|尸|遗体|血|伤亡|受伤|伤者|"
+                       r"车祸|事故|坠机|坠楼|爆炸|火灾|失火|地震|洪灾|洪水|山洪|泥石流|塌方|坍塌|海啸|台风|空难|"
+                       r"手术|急救|抢救|重症|骨折|创伤")
+
+
 class Ctx:
     """一期视频的渲染上下文：素材目录、缓存、字体用字、素材署名。"""
 
@@ -178,7 +185,19 @@ class Ctx:
         self.warnings = []
         self.used = []  # 用到的实拍素材和卡通镜头：[{file, query, where, toon?}]，make.py 按它抽检查帧
         self.cast = {}  # 稿子顶层的 cast：卡通角色的外观
+        self.risky = {}  # 讲到病死动物、事故、灾害、伤亡、手术的段落（"h" 是开场）：{段落: 命中的词}，这些段落不用实拍
         os.makedirs(f"{proj}/assets/media", exist_ok=True)
+
+    def screen(self, data):
+        """按口播内容标出敏感段落。这些段落即使搜索词本身无害（如 pig farm），配上口播也可能被平台判成
+        「不适宜展示的画面」，所以整段不取实拍素材，退回文字画面；卡通、图表、地图不受影响。"""
+        m = _RISKY_ZH.search(f"{data.get('hook') or ''} {data.get('title') or ''}")
+        if m:
+            self.risky["h"] = m.group(0)
+        for i, it in enumerate(data.get("items") or []):  # 整期题目就是这类事（开场命中），每一段都不配实拍
+            m = m if "h" in self.risky else _RISKY_ZH.search(" ".join(str(it.get(k) or "") for k in ("title", "say", "detail")))
+            if m:
+                self.risky[str(i)] = m.group(0)
 
     def text(self, *xs):
         for x in xs:
@@ -193,7 +212,15 @@ class Ctx:
         except Exception as ex:  # noqa: BLE001
             self.warnings.append(f"素材模块不可用：{ex}")
             return None
-        where = "开场" if str(i).split("_")[0] == "h" else f"第 {int(str(i).split('_')[0]) + 1} 段"
+        head = str(i).split("_")[0]
+        where = "开场" if head == "h" else f"第 {int(head) + 1} 段" if head.isdigit() else "结尾"
+        if head in self.risky:
+            self.warnings.append(f"{where}讲到「{self.risky[head]}」，不用实拍素材，改为文字镜头")
+            return None
+        hit = footage.sensitive(query)
+        if hit:
+            self.warnings.append(f"{where}的搜索词「{query}」含敏感词「{hit}」，改为文字镜头")
+            return None
         if not footage.available():
             self.warnings.append("没有 PEXELS_API_KEY / PIXABAY_API_KEY，实拍镜头改为文字镜头")
             return None
@@ -227,6 +254,17 @@ class Ctx:
         self.text("".join(str(a.get("say") or "") for a in spec.get("actors") or [] if isinstance(a, dict)))
         self.used.append({"file": f"assets/media/t{i}.mp4", "query": "卡通", "where": where, "toon": True})
         return f"assets/media/t{i}.mp4"
+
+    def ai_label(self):
+        """左上角常驻标识。用了实拍素材（不含卡通）就加「示意画面」：素材库的镜头不是事件现场，
+        不标的话平台会按“拼凑资料画面”判成不适宜展示，整期限流。"""
+        return "内容由AI生成 · 示意画面" if any(not u.get("toon") for u in self.used) else "内容由AI生成"
+
+    def credit_line(self):
+        """文案里的素材署名行；没用实拍素材返回空串。"""
+        if not self.credits:
+            return ""
+        return "🎬 画面素材：" + "、".join(dict.fromkeys(self.credits)) + "（免版权素材，画面为示意，非事件现场）"
 
 
 def _bg_layer(i, s, e, media):

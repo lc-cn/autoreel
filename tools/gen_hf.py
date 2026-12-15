@@ -304,6 +304,7 @@ def build(data, times, dur, proj, spoken):
     # 分镜：每段按 shot 渲染（文字 / 实拍素材 / 图表 / 地图 / 时间线 / 金句 / 你的素材 / 卡通），失败自动退回文字镜头
     ctx = SC.Ctx(proj, ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
     ctx.cast = data.get("cast") or {}
+    ctx.screen(data)
     scenes, bgs, js, kinds = [], [], [], []
     if hookline:  # 开场垫实拍：稿子写了 hook_bg 就用它，否则借用第一个实拍镜头的关键词
         sh = [(it.get("shot") or {}) for it in items]
@@ -389,7 +390,7 @@ def build(data, times, dur, proj, spoken):
       tl.fromTo("#follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.2)"}}, {T(out_start + 0.5)});''')
 
     progress = "".join(f'<div class="pgs c{i}"><div class="pgf" id="pg{i}"></div></div>' for i in range(n))
-    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + badge + disc + "".join(ctx.chars) + "单位："
+    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成·示意画面热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + badge + disc + "".join(ctx.chars) + "单位："
     os.makedirs(f"{proj}/assets/fonts", exist_ok=True)
     subset_font("".join(sorted(set(all_text))), f"{proj}/assets/fonts/zh.woff2")
     shutil.copy(GSAP, f"{proj}/assets/gsap.min.js")
@@ -490,7 +491,7 @@ def build(data, times, dur, proj, spoken):
         <div id="deco" data-layout-ignore>{S["deco"]}</div>
       </div>
       {"".join(bgs)}{outro_bg}
-      <div id="ailabel" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="4">内容由AI生成</div>
+      <div id="ailabel" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="4">{ctx.ai_label()}</div>
       <div id="head" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="1">
         <div class="mark"></div><div><h1>{S["name"]}</h1><div class="date">{E(data["date"])} · {E(S["slogan"])}</div></div>
       </div>
@@ -611,7 +612,7 @@ def main():
     ctx = getattr(build, "ctx", None)
     if ctx and ctx.credits:  # 实拍素材署名：写进文案（来源行之后）
         lines_ = cap.split("\n")
-        lines_.insert(len(lines_) - 1, "🎬 画面素材：" + "、".join(dict.fromkeys(ctx.credits)) + "（免版权素材）")
+        lines_.insert(len(lines_) - 1, ctx.credit_line())
         cap = "\n".join(lines_)
         open(cap_path, "w").write(cap)
     if ctx:  # 实拍素材清单（make.py 按它给每段实拍抽检查帧，核对画面和口播）
