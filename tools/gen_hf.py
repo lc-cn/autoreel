@@ -116,6 +116,7 @@ def make_caption(data):
     kind = S["src"].split("：")[0] if "：" in S["src"] else "信息来源"
     default = S["src"].split("：", 1)[1] if "：" in S["src"] else "公开资料"
     out.append(f"📌 {kind}：" + ("、".join(srcs) if srcs else default) + "（据公开资料整理）")
+    out.append("🤖 本视频由AI辅助生成，配音为合成人声" + ("，实拍镜头为示意画面" if any((it.get("shot") or {}).get("type") == "footage" or (it.get("shot") or {}).get("bg") for it in items) else ""))
     if data.get("ask"):
         o = ask_options(data)
         out.append(f"💬 {tts.display_text(data['ask'])}" + (f" 评论区打 A（{o[0]}）或 B（{o[1]}）" if o else " 评论区告诉我"))
@@ -381,7 +382,7 @@ def build(data, times, dur, proj, spoken):
       tl.fromTo("#follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.2)"}}, {T(out_start + 0.5)});''')
 
     progress = "".join(f'<div class="pgs c{i}"><div class="pgf" id="pg{i}"></div></div>' for i in range(n))
-    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成·示意画面热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + "".join(ctx.chars) + "单位："
+    all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成·示意画面热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + "".join(ctx.chars) + "单位：" + "".join(SC.item_source(it) for it in items)
     os.makedirs(f"{proj}/assets/fonts", exist_ok=True)
     subset_font("".join(sorted(set(all_text))), f"{proj}/assets/fonts/zh.woff2")
     shutil.copy(GSAP, f"{proj}/assets/gsap.min.js")
@@ -468,7 +469,7 @@ def build(data, times, dur, proj, spoken):
       #ailabel {{ position: absolute; left: 80px; top: 120px; font-size: 28px; color: rgba(255,255,255,0.92); padding: 6px 18px;
                  border: 2px solid rgba(255,255,255,0.55); border-radius: 12px; background: rgba(0,0,0,0.22); letter-spacing: 2px; }}
 {SC.CSS}
-      #src {{ position: absolute; right: 180px; top: 1372px; font-size: 28px; color: rgba(255,255,255,0.88); text-shadow: 0 1px 6px rgba(0,0,0,0.4); }}
+      #src, .srcl {{ position: absolute; right: 180px; top: 1372px; font-size: 28px; color: rgba(255,255,255,0.88); text-shadow: 0 1px 6px rgba(0,0,0,0.4); }}
     </style>
   </head>
   <body>
@@ -491,7 +492,7 @@ def build(data, times, dur, proj, spoken):
       </div>
       {"".join(scenes)}
       <div id="progress" class="clip" data-start="{T(starts[0])}" data-duration="{T(out_start - starts[0])}" data-track-index="3">{progress}</div>
-      <div id="src" class="clip" data-start="{T(starts[0])}" data-duration="{T(out_start - starts[0])}" data-track-index="3">{S["src"]}</div>
+      {SC.source_clips(data, S, starts, ends, "srcl", 3) or f'<div id="src" class="clip" data-start="{T(starts[0])}" data-duration="{T(out_start - starts[0])}" data-track-index="3">{E(S["src"])}</div>'}
       <div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="2">
         <div id="recap">{recap}</div>
         {ask_html(data, follow_top, ask_top)}

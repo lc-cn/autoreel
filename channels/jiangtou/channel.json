@@ -6,7 +6,8 @@
   "tone": "像懂行的朋友讲给你听：口语化，先结论后原因，讲清因果，不站队",
   "label": "分几点讲",
   "deco": "DEEP<br />DIVE",
-  "src": "信息来源：公开报道",
+  "src": "信息来源：见每条标注",
+  "news": true,
   "hook": "topic",
   "intro": "{name}，{date}。今天讲讲{topic_say}。",
   "outro": "这就是今天的一条讲透。关注我，每天把一条新闻讲明白。",
@@ -26,7 +27,7 @@
   "numbering": "visual",
   "hashtags": [
     "一条讲透",
-    "新闻解读"
+    "热点解读"
   ],
   "schedule": {
     "make": "11:30",
