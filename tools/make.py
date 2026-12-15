@@ -79,13 +79,33 @@ def frames(video, proj, out_dir, dur):
     return out
 
 
+def package_dir(a, W, D, meta):
+    """内容清单 post.json 和封面图片（docs/内容包.md），推送时一起放进分支。生成失败只提醒，不影响推送。"""
+    d = os.path.join(W, "内容包")
+    try:
+        import manifest
+        shutil.rmtree(d, ignore_errors=True)
+        S = json.load(open(os.path.join(ROOT, "channels", a.channel, "channel.json"), encoding="utf-8"))
+        cfg = json.load(open(os.path.join(ROOT, "autoreel.config.json"), encoding="utf-8"))
+        caption = open(os.path.join(W, "抖音文案.txt"), encoding="utf-8").read()
+        manifest.video_package(S, cfg, D, a.slot, meta, caption, d)
+        return d
+    except Exception as e:
+        print(f"   提醒：内容清单没生成（不影响推送和发布）：{e}")
+        return None
+
+
 def push_and_notify(a, res, W, D, out, finish):
     meta = json.load(open(os.path.join(W, "发布信息.json"), encoding="utf-8"))
     res["title"] = meta.get("title", "")
     if a.push:
         print("④ 推送……", flush=True)
-        r = sh(["bash", os.path.join(HERE, "push_clip.sh"), a.channel, D, out, os.path.join(W, "发布信息.json"),
-                os.path.join(W, "抖音文案.txt")] + ([a.slot] if a.slot else []), cwd=ROOT)
+        extra = package_dir(a, W, D, meta)
+        r = subprocess.run(["bash", os.path.join(HERE, "push_clip.sh"), a.channel, D, out, os.path.join(W, "发布信息.json"),
+                            os.path.join(W, "抖音文案.txt")] + ([a.slot] if a.slot else []), cwd=ROOT,
+                           env={**ENV, **({"AUTOREEL_EXTRA_DIR": extra} if extra else {})}, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"push_clip.sh 失败：\n{(r.stdout + r.stderr).strip()[-2000:]}")
         res["branch"] = f"clip-{D}-{a.channel}" + (f"-{a.slot}" if a.slot else "")
         res["pushed"] = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "已推送"
         print("   " + res["pushed"])
