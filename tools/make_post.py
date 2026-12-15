@@ -394,7 +394,8 @@ def main():
     if a.notify:
         import notify
         msg = f"{doc['values']['title']}\n{KIND_NAME[kind]}，已推送 {branch}"
-        for n, r in notify.send("made", f"{S.get('name', a.channel)} {D} 已出稿", msg, channel=a.channel, video_title=doc["values"]["title"], branch=branch):
+        for n, r in notify.send("made", f"{S.get('name', a.channel)} {D} 已出稿", msg, channel=a.channel, video_title=doc["values"]["title"], branch=branch,
+                                order=doc.get("order_id") or ""):
             print(f"通知 {n}：{r}")
     finish(0)
 
