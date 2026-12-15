@@ -16,7 +16,7 @@
       "name": "抖音主号"
     }
   ],
-  "_可用频道": "kuaibao 热点快报 / jiangtou 一条讲透 / lishi 历史上的今天 / lengzhishi 一分钟冷知识 / dushu 一分钟读本书 / chengyu 每天一个成语 / haowu 好物推荐（需要你在 inputs/haowu 放产品资料）。想新建频道，对 Claude 说「新建一个频道，讲 XX」",
+  "_可用频道": "kuaibao 热点快报 / jiangtou 一条讲透 / lishi 历史上的今天 / lengzhishi 一分钟冷知识 / dushu 一分钟读本书 / chengyu 每天一个成语 / haowu 好物推荐（需要你在 inputs/haowu 放产品资料）。release 发版推广（不做视频：长文 + 图文卡片 + 短文案，由 PostDeck 发布；自影插件升级到 3.0.2 以后再启用）。想新建频道，对 Claude 说「新建一个频道，讲 XX」",
   "voice": {
     "provider": "auto",
     "_provider说明": "auto：有火山引擎配置就用火山引擎，否则用 CosyVoice，再不行用 sherpa；也可以直接写 volcengine / cosyvoice / sherpa",

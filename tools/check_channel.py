@@ -61,6 +61,23 @@ def check(cid):
 
     if c.get("id") != cid:
         errs.append(f"id 应为 {cid}（和文件夹名一致），现在是 {c.get('id')}")
+    if c.get("publisher") not in (None, "autoreel-ext", "postdeck"):
+        errs.append("publisher 只能是 autoreel-ext（自影插件发）或 postdeck（PostDeck 发），不写按类型默认")
+    if c.get("kind", "video") not in ("video", "article", "note", "text"):
+        errs.append("kind 只能是 video（视频，默认）、article（长文）、note（图文）、text（短文案）")
+    elif c.get("kind", "video") != "video":  # 图文类频道（tools/make_post.py）：没有配音、分段、时长这些视频设置
+        for k in ("name", "slogan", "collection"):
+            need(k, str)
+        if c.get("publisher") == "autoreel-ext":
+            errs.append("自影插件只发视频：图文类频道的 publisher 要写 postdeck 或者不写")
+        tags = c.get("hashtags", [])
+        if not (isinstance(tags, list) and all(isinstance(t, str) and t and not t.startswith("#") for t in tags)):
+            errs.append("hashtags 应为不带 # 的话题列表")
+        if "post" in c and not isinstance(c["post"], dict):
+            errs.append("post 应为对象，例如 {\"limits\": {\"body\": [1500, 6000]}}")
+        if not os.path.exists(os.path.join(d, "brief.md")):
+            errs.append("缺少 brief.md（写稿规则）")
+        return errs, warns, c
     for k in ("name", "slogan", "label", "deco", "src", "intro", "outro", "collection"):
         need(k, str)
     if isinstance(c.get("name"), str) and len(c["name"]) > 8:
