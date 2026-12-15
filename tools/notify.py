@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import urllib.request
+import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRESETS = {
@@ -42,8 +43,11 @@ EMOJI = {"made": "🎬", "failed": "❌", "warn": "⚠️"}
 KIND = {"made": "factory.produced", "failed": "factory.failed", "warn": "factory.warn"}
 
 
-def _env(s):
-    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), s)
+def _env(s, json_escape=False):
+    def val(m):
+        x = os.environ.get(m.group(1), "")
+        return json.dumps(x, ensure_ascii=False)[1:-1] if json_escape else x
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", val, s)
 
 
 def _render(tpl, vars_):
@@ -67,7 +71,9 @@ def send(event, title, message, **extra):
     v.setdefault("kind", KIND.get(event, f"factory.{event}"))
     v.setdefault("level", {"failed": "urgent", "warn": "normal"}.get(event, "quiet"))
     v.setdefault("iso_time", now.isoformat(timespec="seconds"))
-    v.setdefault("event_id", f"autoreel-{event}-{v.get('branch') or v.get('channel', '')}-{now.strftime('%Y%m%d%H%M%S')}")
+    # 出稿事件按分支固定 id（重发同一条中枢可以去重）；其他事件每次唯一
+    v.setdefault("event_id", f"autoreel-made-{v['branch']}" if event == "made" and v.get("branch")
+                 else f"autoreel-{event}-{v.get('branch') or v.get('channel', '')}-{now.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8]}")
     v.setdefault("reason", message if event == "failed" else "")
     v.setdefault("order", "")
     v.setdefault("url", "")
@@ -80,7 +86,8 @@ def send(event, title, message, **extra):
             url = _env(n["url"])
             if "${" in n["url"] and not url.split("://", 1)[-1].strip("/"):
                 raise ValueError("地址里引用的环境变量没有设置")
-            body = _env(_render(n.get("body") or PRESETS.get(n.get("preset", "generic"), PRESETS["generic"]), v))
+            # 先替换模板里的 ${环境变量}（按 JSON 转义），再填内容：标题、报错里碰巧有 ${XXX} 也不会被换成密钥
+            body = _render(_env(n.get("body") or PRESETS.get(n.get("preset", "generic"), PRESETS["generic"]), json_escape=True), v)
             headers = {"Content-Type": "application/json; charset=utf-8", "User-Agent": "autoreel"}
             headers.update({k: _env(x) for k, x in (n.get("headers") or {}).items()})
             req = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method=n.get("method", "POST"))

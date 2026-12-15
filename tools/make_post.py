@@ -341,6 +341,11 @@ def main():
 
     def finish(code):
         json.dump(res, open(os.path.join(W, "结果.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        if code == 2 and a.notify and a.push_only:  # 只在推送这一步失败时通知（写稿阶段退回改稿是正常流程）
+            import notify
+            for n, r in notify.send("failed", f"{S.get('name', a.channel)} {D} 没推送出去", "；".join(res["problems"])[:500],
+                                    channel=a.channel, branch=manifest.branch_name(a.channel, D, a.slot), order=order_id or ""):
+                print(f"通知 {n}：{r}")
         sys.exit(code)
 
     if not a.push_only:
@@ -378,7 +383,13 @@ def main():
         res["ok"] = True
     branch = doc["id"]
     res["branch"] = branch
-    res["pushed"] = push_package(branch, pkg)
+    try:
+        res["pushed"] = push_package(branch, pkg)
+    except Exception as e:  # 网络、权限、git 出错：照实记下，按失败退出（带 --notify 会发失败通知）
+        res["problems"].append(f"推送失败：{e}")
+        print("✗ " + res["problems"][-1])
+        a.push_only = True  # --push 直接推送失败也通知
+        finish(2)
     if not res["pushed"]:
         res["skipped"] = f"远端已有 {branch}，跳过（不覆盖，里面可能有发布结果 status.json）"
         print(res["skipped"])
