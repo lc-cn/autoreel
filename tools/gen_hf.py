@@ -83,33 +83,36 @@ def auto_intro(data):
     return budget.auto_intro(data, series(data))
 
 
-def make_caption(data):
-    """抖音发布文案：标题 + 本期涉及 + 每条详细说明 + 来源 + 话题标签。"""
+CAPTION_MAX = 300  # 发布文案（不含话题）的字数上限。抖音简介框能填 1000 字，但刷到时只露出前两行，长了没人看，还像搬运来的通稿
+
+
+def make_caption(data, footage=()):
+    """抖音发布文案：标题行 + 每段一句（画面标题） + 互动问题 + 来源 + AI 声明 + 话题标签。
+    详细的事实、数字在视频里讲，文案只做目录，detail 不再放进来（留在稿子里作核实记录）。
+    footage：用到的实拍素材平台（Pixabay、Pexels），写进 AI 声明那一行。"""
     items = data["items"]
     m = re.search(r"(\d+)月(\d+)日", data["date"])
     md = f"{int(m.group(1))}月{int(m.group(2))}日" if m else data["date"]
     circled = "①②③④⑤⑥⑦⑧⑨⑩"
     S = series(data)
-    out = [f"【{S['name']}｜{md}】{data.get('headline') or S['slogan']}", "",
-           S["label"] + "：" + "｜".join(categories(items)), ""]
+    out = [f"【{S['name']}｜{md}】{data.get('headline') or S['slogan']}"]
     for i, it in enumerate(items):
-        mark = circled[i] + " " if SC.numbering(S) != "none" and i < len(circled) else ("▪ " if SC.numbering(S) == "none" else "")
-        out.append(f"{mark}【{it['tag']}】{it['title'].replace('|', '')}")
-        out.append(it.get("detail") or tts.display_text(it["say"]))
-        out.append("")
-    srcs = []
-    for it in items:
-        for x in re.split(r"[、,，/]", it.get("source", "")):
-            if x.strip() and x.strip() not in srcs: srcs.append(x.strip())
-    kind = S["src"].split("：")[0] if "：" in S["src"] else "信息来源"
-    default = S["src"].split("：", 1)[1] if "：" in S["src"] else "公开资料"
-    out.append(f"📌 {kind}：" + ("、".join(srcs) if srcs else default) + "（据公开资料整理）")
-    out.append("🤖 本视频由AI辅助生成，配音为合成人声" + ("，实拍镜头为示意画面" if any((it.get("shot") or {}).get("type") == "footage" or (it.get("shot") or {}).get("bg") for it in items) else ""))
-    if budget.disclaimer(S):  # 频道固定声明单独一行，不会被各段的 source 顶掉
-        out.append(f"⚠️ {budget.disclaimer(S)}")
+        mark = circled[i] + " " if SC.numbering(S) != "none" and i < len(circled) else "▪ "
+        out.append(f"{mark}{it['title'].replace('|', '')}")
     if data.get("ask"):
         o = ask_options(data)
         out.append(f"💬 {tts.display_text(data['ask'])}" + (f" 评论区打 A（{o[0]}）或 B（{o[1]}）" if o else " 评论区告诉我"))
+    srcs = []
+    for it in items:
+        for x in re.split(r"[、,，/;；]", it.get("source", "")):
+            if x.strip() and x.strip() not in srcs: srcs.append(x.strip())
+    kind = S["src"].split("：")[0] if "：" in S["src"] else "信息来源"
+    default = S["src"].split("：", 1)[1] if "：" in S["src"] else "公开资料"
+    out.append(f"📌 {kind}：" + ("、".join(srcs[:4]) if srcs else default))
+    plats = list(dict.fromkeys(str(x).split(" · ")[0] for x in footage if x))
+    out.append("🤖 AI辅助生成，配音为合成人声" + (f"；画面素材来自 {'、'.join(plats)}，为示意画面" if plats else ""))
+    if budget.disclaimer(S):  # 频道固定声明单独一行，不会被各段的 source 顶掉
+        out.append(f"⚠️ {budget.disclaimer(S)}")
     tags = (data.get("hashtags") or S["hashtags"] + categories(items))[:5]
     out.append(" ".join("#" + t.lstrip("#") for t in tags))
     return "\n".join(out)
@@ -611,10 +614,8 @@ def main():
     # 发布信息（浏览器插件用）：标题≤30字（格式见 budget.publish_title）；正文=文案去掉最后一行话题；话题单独传
     tags = [t.lstrip("#") for t in (data.get("hashtags") or S["hashtags"] + categories(data["items"]))]
     ctx = getattr(build, "ctx", None)
-    if ctx and ctx.credits:  # 实拍素材署名：写进文案（来源行之后）
-        lines_ = cap.split("\n")
-        lines_.insert(len(lines_) - 1, ctx.credit_line())
-        cap = "\n".join(lines_)
+    if ctx and ctx.credits:  # 用了实拍素材：AI 声明那一行写上素材平台、注明示意画面
+        cap = make_caption(data, ctx.credits)
         open(cap_path, "w").write(cap)
     if ctx:  # 实拍素材清单（make.py 按它给每段实拍抽检查帧，核对画面和口播）
         json.dump(ctx.used, open(f"{proj}/素材.json", "w"), ensure_ascii=False, indent=1)
@@ -666,7 +667,7 @@ def main():
     rep = (tts.synth.last or {}).get("report") or {}
     json.dump(rep, open(os.path.join(os.path.dirname(cap_path), "配音检查.json"), "w"), ensure_ascii=False, indent=1)
     print(f"工程已生成: {proj}  时长 {dur}s  语速 x{speed:.2f}")
-    print(f"抖音文案: {cap_path}  （{len(cap)} 字，抖音上限约1000字）")
+    print(f"抖音文案: {cap_path}  （{len(cap)} 字，正文控制在 300 字内）")
 
 
 if __name__ == "__main__":

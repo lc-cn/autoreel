@@ -260,11 +260,6 @@ class Ctx:
         不标的话平台会按“拼凑资料画面”判成不适宜展示，整期限流。"""
         return "内容由AI生成 · 示意画面" if any(not u.get("toon") for u in self.used) else "内容由AI生成"
 
-    def credit_line(self):
-        """文案里的素材署名行；没用实拍素材返回空串。"""
-        if not self.credits:
-            return ""
-        return "🎬 画面素材：" + "、".join(dict.fromkeys(self.credits)) + "（免版权素材，画面为示意，非事件现场）"
 
 
 def item_source(it):

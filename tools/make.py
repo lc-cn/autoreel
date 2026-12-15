@@ -215,8 +215,9 @@ def main():
         if os.path.exists(rep):
             res["voice"] = json.load(open(rep, encoding="utf-8"))
         cap = open(os.path.join(W, "抖音文案.txt"), encoding="utf-8").read()
-        if len(cap) > 1000:
-            res["problems"].append(f"文案 {len(cap)} 字，超过抖音约 1000 字的上限：把 detail 写短")
+        body = cap.rsplit("\n", 1)[0]  # 最后一行是话题
+        if len(body) > 300:
+            res["problems"].append(f"发布文案 {len(body)} 字，超过 300 字：把 headline、title、ask 写短，来源只留主要的")
 
         # 2. 渲染前检查
         hf = os.path.join(HERE, "node_modules", ".bin", "hyperframes")
