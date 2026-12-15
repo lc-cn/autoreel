@@ -341,6 +341,11 @@ def main():
 
     def finish(code):
         json.dump(res, open(os.path.join(W, "结果.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        if code == 2 and a.notify and a.push_only:  # 只在推送这一步失败时通知（写稿阶段退回改稿是正常流程）
+            import notify
+            for n, r in notify.send("failed", f"{S.get('name', a.channel)} {D} 没推送出去", "；".join(res["problems"])[:500],
+                                    channel=a.channel, branch=manifest.branch_name(a.channel, D, a.slot), order=order_id or ""):
+                print(f"通知 {n}：{r}")
         sys.exit(code)
 
     if not a.push_only:
