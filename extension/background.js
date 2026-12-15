@@ -292,6 +292,30 @@ async function fetchPackage(tag) {
   await log(`已下载 ${tag}：${(video.byteLength / 1048576).toFixed(1)}MB · ${meta.title}`);
   return pkg;
 }
+// 这一期 / 这个频道是不是不归插件发：返回原因，归插件发返回空串。没写 kind / publisher 的照旧归插件（视频）
+function notMine(kind, publisher) {
+  if (kind && kind !== "video") return `是${{ article: "长文", note: "图文", text: "短文案" }[kind] || kind}`;
+  if (publisher === "postdeck") return "已交给 PostDeck 发布";
+  return "";
+}
+// 发之前再确认一次归不归插件：分支里的内容清单 post.json（没有就是旧分支），以及默认分支上频道的最新设置
+// （频道列表有 30 分钟缓存，刚切到 PostDeck 的频道不能再发）。不缓存：只有真要发时才会走到这里。
+// 读不到（网络问题、格式坏了）一律按旧规则当作归插件，不因为抖动漏发。
+async function branchNotMine(tag, channelId) {
+  const read = async (path, ref) => {
+    try {
+      return await (await gh(`contents/${path}${ref ? `?ref=${ref}` : ""}`, { accept: "application/vnd.github.raw" })).json();
+    } catch (e) {
+      if (e.status !== 404) await log(`读取 ${path}${ref ? `（${ref}）` : ""} 失败，按插件发布处理：${e.message}`);
+      return null;
+    }
+  };
+  const doc = await read("post.json", tag);
+  const why = notMine(doc && doc.kind, doc && doc.publish && doc.publish.publisher);
+  if (why) return why;
+  const ch = await read(`channels/${channelId}/channel.json`);
+  return ch ? notMine(ch.kind, ch.publisher) : "";
+}
 async function branchExists(tag) {
   try {
     await gh(`branches/${tag}`);
@@ -805,6 +829,12 @@ async function getChannels(force = false) {
     for (const id of cfg.channels || []) {
       try {
         const ch = await raw(`channels/${id}/channel.json`);
+        // 内容工厂（docs/内容包.md）：插件只发视频；频道写了 publisher = postdeck 就归 PostDeck 发，这里不碰
+        const handOff = notMine(ch.kind, ch.publisher);
+        if (handOff) {
+          if (force) await log(`频道「${ch.name || id}」${handOff}，插件不发`);
+          continue;
+        }
         const sc = ch.schedule || {};
         // 测试发布时间：填了 publish_alt 就按天轮换（双日用 publish，单日用 publish_alt），复盘时比较时段
         const ord = Math.floor(Date.parse(beijing().date + "T00:00:00Z") / 864e5);
@@ -814,6 +844,8 @@ async function getChannels(force = false) {
         list.push({ key: id, name: ch.name || id, notBefore: live ? "24:00" : at, live, to: Array.isArray(ch.publish_to) ? ch.publish_to : null });
       } catch (e) {
         await log(`读取频道 ${id} 失败：${e.message}`);
+        const prev = channels && Array.isArray(channels.list) && channels.list.find((x) => x.key === id);
+        if (prev) list.push(prev); // 网络抖动时沿用上次的设置，不让这个频道漏发
       }
     }
     const accounts = (Array.isArray(cfg.accounts) ? cfg.accounts : []).filter((a) => a && a.id && PLATFORMS[a.platform]);
@@ -962,6 +994,12 @@ async function tick({ manual = false } = {}) {
       if (!todo.length) continue;
       if (!(await branchExists(tag))) {
         if (manual) await log(`还没有「${slot.name}」的视频（${tag}），稍后再查`);
+        continue;
+      }
+      // 分支里的内容清单 post.json 说这一期不归插件发（不是视频，或者归 PostDeck），就跳过
+      const handOff = await branchNotMine(tag, slot.key.split("@")[0]);
+      if (handOff) {
+        if (manual) await log(`${tag}：${handOff}，插件不发`);
         continue;
       }
       // 已在旧版 Mac 程序或别处发布过的，以仓库 status.json 为准，避免重复发
