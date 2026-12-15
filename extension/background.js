@@ -298,20 +298,23 @@ function notMine(kind, publisher) {
   if (publisher === "postdeck") return "已交给 PostDeck 发布";
   return "";
 }
-// 读分支里的 post.json（没有就是旧分支，归插件）。结果按分支缓存在本次浏览器会话里，不重复请求
-async function branchNotMine(tag) {
-  const { postOwner = {} } = await chrome.storage.session.get("postOwner");
-  if (tag in postOwner) return postOwner[tag];
-  let why = "";
-  try {
-    const doc = await (await gh(`contents/post.json?ref=${tag}`, { accept: "application/vnd.github.raw" })).json();
-    why = notMine(doc && doc.kind, doc && doc.publish && doc.publish.publisher);
-  } catch (e) {
-    if (e.status !== 404) return ""; // 网络问题：按旧规则走，下次再查，不缓存
-  }
-  postOwner[tag] = why;
-  await chrome.storage.session.set({ postOwner: Object.fromEntries(Object.entries(postOwner).slice(-30)) });
-  return why;
+// 发之前再确认一次归不归插件：分支里的内容清单 post.json（没有就是旧分支），以及默认分支上频道的最新设置
+// （频道列表有 30 分钟缓存，刚切到 PostDeck 的频道不能再发）。不缓存：只有真要发时才会走到这里。
+// 读不到（网络问题、格式坏了）一律按旧规则当作归插件，不因为抖动漏发。
+async function branchNotMine(tag, channelId) {
+  const read = async (path, ref) => {
+    try {
+      return await (await gh(`contents/${path}${ref ? `?ref=${ref}` : ""}`, { accept: "application/vnd.github.raw" })).json();
+    } catch (e) {
+      if (e.status !== 404) await log(`读取 ${path}${ref ? `（${ref}）` : ""} 失败，按插件发布处理：${e.message}`);
+      return null;
+    }
+  };
+  const doc = await read("post.json", tag);
+  const why = notMine(doc && doc.kind, doc && doc.publish && doc.publish.publisher);
+  if (why) return why;
+  const ch = await read(`channels/${channelId}/channel.json`);
+  return ch ? notMine(ch.kind, ch.publisher) : "";
 }
 async function branchExists(tag) {
   try {
@@ -841,6 +844,8 @@ async function getChannels(force = false) {
         list.push({ key: id, name: ch.name || id, notBefore: live ? "24:00" : at, live, to: Array.isArray(ch.publish_to) ? ch.publish_to : null });
       } catch (e) {
         await log(`读取频道 ${id} 失败：${e.message}`);
+        const prev = channels && Array.isArray(channels.list) && channels.list.find((x) => x.key === id);
+        if (prev) list.push(prev); // 网络抖动时沿用上次的设置，不让这个频道漏发
       }
     }
     const accounts = (Array.isArray(cfg.accounts) ? cfg.accounts : []).filter((a) => a && a.id && PLATFORMS[a.platform]);
@@ -992,7 +997,7 @@ async function tick({ manual = false } = {}) {
         continue;
       }
       // 分支里的内容清单 post.json 说这一期不归插件发（不是视频，或者归 PostDeck），就跳过
-      const handOff = await branchNotMine(tag);
+      const handOff = await branchNotMine(tag, slot.key.split("@")[0]);
       if (handOff) {
         if (manual) await log(`${tag}：${handOff}，插件不发`);
         continue;
