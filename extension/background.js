@@ -292,6 +292,27 @@ async function fetchPackage(tag) {
   await log(`已下载 ${tag}：${(video.byteLength / 1048576).toFixed(1)}MB · ${meta.title}`);
   return pkg;
 }
+// 这一期 / 这个频道是不是不归插件发：返回原因，归插件发返回空串。没写 kind / publisher 的照旧归插件（视频）
+function notMine(kind, publisher) {
+  if (kind && kind !== "video") return `是${{ article: "长文", note: "图文", text: "短文案" }[kind] || kind}`;
+  if (publisher === "postdeck") return "已交给 PostDeck 发布";
+  return "";
+}
+// 读分支里的 post.json（没有就是旧分支，归插件）。结果按分支缓存在本次浏览器会话里，不重复请求
+async function branchNotMine(tag) {
+  const { postOwner = {} } = await chrome.storage.session.get("postOwner");
+  if (tag in postOwner) return postOwner[tag];
+  let why = "";
+  try {
+    const doc = await (await gh(`contents/post.json?ref=${tag}`, { accept: "application/vnd.github.raw" })).json();
+    why = notMine(doc && doc.kind, doc && doc.publish && doc.publish.publisher);
+  } catch (e) {
+    if (e.status !== 404) return ""; // 网络问题：按旧规则走，下次再查，不缓存
+  }
+  postOwner[tag] = why;
+  await chrome.storage.session.set({ postOwner: Object.fromEntries(Object.entries(postOwner).slice(-30)) });
+  return why;
+}
 async function branchExists(tag) {
   try {
     await gh(`branches/${tag}`);
@@ -805,6 +826,12 @@ async function getChannels(force = false) {
     for (const id of cfg.channels || []) {
       try {
         const ch = await raw(`channels/${id}/channel.json`);
+        // 内容工厂（docs/内容包.md）：插件只发视频；频道写了 publisher = postdeck 就归 PostDeck 发，这里不碰
+        const handOff = notMine(ch.kind, ch.publisher);
+        if (handOff) {
+          if (force) await log(`频道「${ch.name || id}」${handOff}，插件不发`);
+          continue;
+        }
         const sc = ch.schedule || {};
         // 测试发布时间：填了 publish_alt 就按天轮换（双日用 publish，单日用 publish_alt），复盘时比较时段
         const ord = Math.floor(Date.parse(beijing().date + "T00:00:00Z") / 864e5);
@@ -962,6 +989,12 @@ async function tick({ manual = false } = {}) {
       if (!todo.length) continue;
       if (!(await branchExists(tag))) {
         if (manual) await log(`还没有「${slot.name}」的视频（${tag}），稍后再查`);
+        continue;
+      }
+      // 分支里的内容清单 post.json 说这一期不归插件发（不是视频，或者归 PostDeck），就跳过
+      const handOff = await branchNotMine(tag);
+      if (handOff) {
+        if (manual) await log(`${tag}：${handOff}，插件不发`);
         continue;
       }
       // 已在旧版 Mac 程序或别处发布过的，以仓库 status.json 为准，避免重复发
