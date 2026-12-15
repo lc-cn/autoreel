@@ -5,8 +5,9 @@
   "audience": "想快速了解当天大事的上班族、学生",
   "tone": "新闻主播式播报：简洁、客观、节奏快，不加个人评论",
   "label": "本期涉及",
-  "deco": "HOT<br />NEWS",
-  "src": "信息来源：公开报道",
+  "deco": "HOT<br />TOPIC",
+  "src": "信息来源：见每条标注",
+  "news": true,
   "hook": "count",
   "hook_unit": "条热点",
   "intro": "{name}，{date}。本期关注{categories}，共{n}条热点。",
@@ -27,7 +28,7 @@
   "numbering": "spoken",
   "hashtags": [
     "热点快报",
-    "今日新闻"
+    "今日热点"
   ],
   "schedule": {
     "make": "08:00",

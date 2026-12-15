@@ -148,12 +148,15 @@ def main():
         q = data.get("quiz") or {}
         if not str(q.get("question", "")).strip() or len(q.get("options") or []) < 2 or not 0 <= int(q.get("answer", -1)) < len(q.get("options") or []):
             early.append("这一期是答题挑战（format: quiz），需要写 quiz：{\"question\": 题目, \"options\": [3 个选项], \"answer\": 正确选项序号}，写法见 python3 tools/rotation.py " + a.channel)
+    import compliance  # 平台规则自检（抖音社区规范、网信办自媒体要求），不合规就在配音前退回改稿
+    rule_problems, rule_warnings = compliance.check(data, S)
+    early += rule_problems
     if not str(data.get("hook", "")).strip() and data["format"] != "quiz":
         early.append("缺少 hook（钩子句）：开场第一句要直接抛出最抓人的内容，观众 2 秒内就决定划不划走，写法见 autoreel 技能")
     W = a.work or f"/tmp/autoreel-work/{a.channel}-{D}" + (f"-{a.slot}" if a.slot else "")
     os.makedirs(W, exist_ok=True)
     json.dump(data, open(os.path.join(W, "script.json"), "w"), ensure_ascii=False, indent=1)
-    res = {"channel": a.channel, "name": S.get("name", a.channel), "date": D, "work": W, "problems": [], "warnings": [], "format": data.get("format")}
+    res = {"channel": a.channel, "name": S.get("name", a.channel), "date": D, "work": W, "problems": [], "warnings": list(rule_warnings), "format": data.get("format")}
 
     def finish(code):
         json.dump(res, open(os.path.join(W, "结果.json"), "w"), ensure_ascii=False, indent=1)
