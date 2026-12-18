@@ -98,8 +98,8 @@ def _ask_block(G, data, S, top):
 BASE_CSS = """
       @font-face { font-family: "ZenHei"; src: url("assets/fonts/zh.woff2") format("woff2"); font-weight: 400 900; }
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #05060f; }
-      #root { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: "ZenHei", sans-serif; color: #fff; background: #05060f; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #0c0b0a; }
+      #root { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: "ZenHei", sans-serif; color: #fff; background: #0c0b0a; }
       .srcf { position: absolute; right: 170px; top: 112px; font-size: 24px; color: #fff; padding: 4px 14px; border-radius: 10px;
               background: rgba(0,0,0,0.32); letter-spacing: 1px; white-space: nowrap; }
       #ailabel { position: absolute; left: 60px; top: 110px; font-size: 26px; color: rgba(255,255,255,0.9); padding: 5px 16px;
@@ -109,8 +109,8 @@ BASE_CSS = """
       .askq { position: absolute; left: 70px; right: 170px; font-size: 76px; font-weight: 900; line-height: 1.3; text-align: center; text-shadow: 0 6px 26px rgba(0,0,0,0.6); }
       .opts { position: absolute; left: 70px; right: 170px; display: flex; gap: 24px; }
       .opt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 52px; font-weight: 800; padding: 22px 16px; border-radius: 24px; background: rgba(255,255,255,0.16); }
-      .opt b { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #14142a; font-size: 44px; flex: none; }
-      .opt.o1 b { background: #5ee0ff; }
+      .opt b { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1714; font-size: 44px; flex: none; }
+      .opt.o1 b { background: #9ad3b8; }
       .hint { position: absolute; left: 70px; right: 170px; text-align: center; font-size: 34px; font-weight: 700; color: rgba(255,255,255,0.8); }
       .follow { position: absolute; left: 70px; right: 170px; text-align: center; font-size: 42px; font-weight: 900; padding: 18px 10px; border-radius: 999px; background: #ff4646; white-space: nowrap; }
       /* 字库只有常规体：大字用同色描边加粗 */
@@ -228,13 +228,13 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     css = f"""
-      #base {{ position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 35%, {S["glows"][0]}55 0%, {S["base"]} 55%, #04050c 100%); }}
+      #base {{ position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 35%, {S["glows"][0]}55 0%, {S["base"]} 55%, #0a0908 100%); }}
       #shade {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.05) 22%, rgba(0,0,0,0.05) 50%, rgba(0,0,0,0.6) 72%, rgba(0,0,0,0.75) 100%); }}
       #hook {{ position: absolute; left: 70px; right: 170px; top: 640px; font-weight: 900; line-height: 1.25; text-shadow: 0 8px 30px rgba(0,0,0,0.75), 0 2px 6px rgba(0,0,0,0.8); }}
       #hook .hl {{ white-space: nowrap; }}
       #hook em, .cap em {{ font-style: normal; color: #ffd84a; display: inline-block; }}
       .lt {{ position: absolute; left: 60px; top: 190px; display: flex; align-items: center; gap: 18px; }}
-      .ltag {{ font-size: 34px; font-weight: 800; padding: 6px 18px; border-radius: 10px; background: {S["mark"]}; color: #0b0b16; }}
+      .ltag {{ font-size: 34px; font-weight: 800; padding: 6px 18px; border-radius: 10px; background: {S["mark"]}; color: #14110e; }}
       .ltt {{ font-size: 40px; font-weight: 800; text-shadow: 0 3px 12px rgba(0,0,0,0.7); white-space: nowrap; }}
       .lt.big {{ top: 640px; flex-direction: column; align-items: flex-start; gap: 30px; }}
       .lt.big .ltt {{ font-size: 96px; font-weight: 900; }}
@@ -255,7 +255,7 @@ def _kinetic(G, S, ctx, data, times, dur, spoken):
     js, body, events = [], [], []
     accent = S["mark"]
     # 每句换一块底色：深、主色、浅、黄 轮换；浅底配深字
-    BGS = [("#0b0d1a", "#ffffff", "#ffd84a"), (accent, "#0b0d1a", "#ffffff"), ("#f4f1ea", "#14142a", "#e0242f"), ("#ffd84a", "#14142a", "#e0242f"), (S["base"], "#ffffff", "#ffd84a")]
+    BGS = [("#141210", "#ffffff", "#ffd84a"), (accent, "#141210", "#ffffff"), ("#f4f1ea", "#1a1714", "#e0242f"), ("#ffd84a", "#1a1714", "#e0242f"), (S["base"], "#ffffff", "#ffd84a")]
     pcs = _pieces(G, spoken, times, S, skip={len(times) - 1})
     # 底色块：按句子（行号 + 句子开头）切换
     sents = (G.tts.synth.last or {}).get("sents") or [(li, "", a, b) for li, (a, b) in enumerate(times)]
@@ -339,7 +339,7 @@ def _kinetic(G, S, ctx, data, times, dur, spoken):
       .kw em {{ font-style: normal; color: var(--hi); display: inline-block; }}
       .sg {{ position: absolute; left: 70px; top: 200px; }}
       .sg span {{ display: inline-block; font-size: 38px; font-weight: 800; padding: 6px 22px; border: 3px solid; border-radius: 999px; }}
-      #outro {{ position: absolute; inset: 0; background: #0b0d1a; }}
+      #outro {{ position: absolute; inset: 0; background: #141210; }}
 """
     _page(G, data, S, ctx, dur, times, css, "\n".join(body), js)
     return events, ["kinetic"] * n
@@ -423,14 +423,14 @@ def _quiz(G, S, ctx, data, times, dur, spoken):
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     css = f"""
-      #base {{ position: absolute; inset: 0; background: linear-gradient(160deg, {S["base"]} 0%, #0a0b18 70%); }}
-      #shade {{ position: absolute; inset: 0; background: rgba(5,6,15,0.62); }}
+      #base {{ position: absolute; inset: 0; background: linear-gradient(160deg, {S["base"]} 0%, #0d0c0b 70%); }}
+      #shade {{ position: absolute; inset: 0; background: rgba(12,10,8,0.62); }}
       #quiz {{ position: absolute; left: 70px; right: 170px; top: 420px; transform-origin: center top; }}
-      .badge {{ display: inline-block; font-size: 34px; font-weight: 800; padding: 8px 22px; border-radius: 999px; background: {S["mark"]}; color: #0b0b16; }}
+      .badge {{ display: inline-block; font-size: 34px; font-weight: 800; padding: 8px 22px; border-radius: 999px; background: {S["mark"]}; color: #14110e; }}
       .qq {{ font-size: 80px; font-weight: 900; line-height: 1.3; margin-top: 40px; white-space: nowrap; }}
       .qos {{ margin-top: 60px; display: flex; flex-direction: column; gap: 28px; }}
       .qo {{ position: relative; display: flex; align-items: center; gap: 28px; font-size: 60px; font-weight: 800; padding: 26px 32px; border-radius: 26px; background: rgba(255,255,255,0.12); border: 3px solid rgba(255,255,255,0.25); }}
-      .qo b {{ width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #14142a; font-size: 50px; flex: none; }}
+      .qo b {{ width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1714; font-size: 50px; flex: none; }}
       .qo .ok {{ position: absolute; right: 32px; font-style: normal; font-size: 70px; font-weight: 900; opacity: 0; }}
       .cd {{ position: absolute; left: 0; right: 100px; top: 1390px; text-align: center; }}
       .cd span {{ display: inline-block; font-size: 150px; font-weight: 900; color: #ffd84a; line-height: 200px; width: 200px; }}
@@ -439,13 +439,13 @@ def _quiz(G, S, ctx, data, times, dur, spoken):
       .rbg {{ fill: none; stroke: rgba(255,255,255,0.15); stroke-width: 12; }}
       .rfg {{ fill: none; stroke: #ffd84a; stroke-width: 12; stroke-linecap: round; stroke-dasharray: 553; }}
       .et {{ position: absolute; left: 70px; right: 170px; top: 760px; }}
-      .etag {{ display: inline-block; font-size: 36px; font-weight: 800; padding: 6px 20px; border-radius: 10px; background: {S["mark"]}; color: #0b0b16; }}
+      .etag {{ display: inline-block; font-size: 36px; font-weight: 800; padding: 6px 20px; border-radius: 10px; background: {S["mark"]}; color: #14110e; }}
       .ett {{ font-size: 88px; font-weight: 900; line-height: 1.25; margin-top: 24px; text-shadow: 0 6px 24px rgba(0,0,0,0.6); }}
       .cap {{ position: absolute; left: 40px; right: 150px; top: 1330px; text-align: center; }}
       .cap span {{ display: inline-block; font-size: 70px; font-weight: 900; line-height: 1.25; color: #fff;
                   -webkit-text-stroke: 3px rgba(0,0,0,0.9); paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.7); }}
       .cap em {{ font-style: normal; color: #ffd84a; display: inline-block; }}
-      #outro {{ position: absolute; inset: 0; background: linear-gradient(160deg, {S["base"]} 0%, #0a0b18 70%); }}
+      #outro {{ position: absolute; inset: 0; background: linear-gradient(160deg, {S["base"]} 0%, #0d0c0b 70%); }}
 """
     _page(G, data, S, ctx, dur, times, css, "\n".join(body), js, extra_text=question + "".join(opts))
     return events, kinds

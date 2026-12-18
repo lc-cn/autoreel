@@ -69,7 +69,7 @@ description: 交互式新建、编辑、停用或删除自影频道。一步步�
 1. 运行 `python3 $REPO/tools/check_channel.py --palettes` 查看预设配色，按主题挑 3 套最合适的。
 2. 先写一份草稿 `channel.json`（第 5 步的格式），运行
    `python3 $REPO/tools/check_channel.py <id> --preview /tmp/autoreel-channel/<id> --palette 配色A,配色B,配色C`
-3. 把生成的「配色对比」图发给用户，请用户选一套。用户都不喜欢，就照 `palettes.json` 的格式调一套新的：文字是白色，颜色要偏深，再出一次预览。
+3. 把生成的「配色对比」图发给用户，请用户选一套。用户都不喜欢，就照 `palettes.json` 的格式调一套新的：文字是白色，颜色要偏深；少用霓虹蓝紫和大面积彩虹渐变（一眼「AI 模板」），优先墨、土、木、朱砂这类自然色，再出一次预览。
 
 ### 第 5 步：生成文件
 **`channels/<id>/channel.json`**：参考现有频道的格式。字段说明见 `docs/新建频道.md`，必须包含以下字段：

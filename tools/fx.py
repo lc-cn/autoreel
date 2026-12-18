@@ -57,7 +57,7 @@ def _tones(S, fmt):
     if fmt == "soft":
         return "#EFEAE5", "#E0602F"
     hexes = lambda v: re.findall(r"#[0-9a-fA-F]{6}", str(v or ""))
-    dark = next((c for c in hexes(S.get("base")) + hexes(S.get("flow")) if not _light(c)), "#15142a")
+    dark = next((c for c in hexes(S.get("base")) + hexes(S.get("flow")) if not _light(c)), "#1a1714")
     acc = (hexes(S.get("mark")) or ["#ff4646"])[0]
     return dark, acc
 
@@ -66,7 +66,7 @@ def _palette(S, fmt="classic"):
     if fmt == "soft":  # 柔光卡片：用它自己的浅彩色（见 formats.SOFT），不用频道的深色光晕
         return ["#FDE3D7", "#DCF2E6", "#FCF1D2", "#FBE1EC"]
     g = [c for c in (S.get("glows") or []) if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c)]
-    return (g + ["#ffd84a", "#5ee0ff", "#ff4f7a", "#8b7bff"])[:4]
+    return (g + ["#ffd84a", "#9ad3b8", "#e8604c", "#e0a96d"])[:4]
 
 
 def _light(c):

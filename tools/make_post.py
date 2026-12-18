@@ -141,8 +141,8 @@ def theme(S):
     from make_cover import STOPS, _hex
     th = S.get("theme") or {}
     stops = S.get("stops") or [(t, tuple(c)) for t, c in th.get("stops") or []] or STOPS
-    glows = [_hex(g) for g in (S.get("glows") or th.get("glows") or ["#5b7cff", "#ff5fa2"])[:2]]
-    mark = _hex(S.get("mark") or th.get("mark") or "#ff4646")
+    glows = [_hex(g) for g in (S.get("glows") or th.get("glows") or ["#9e3b2a", "#b8893f"])[:2]]
+    mark = _hex(S.get("mark") or th.get("mark") or "#e5432f")
     return stops, glows, mark
 
 

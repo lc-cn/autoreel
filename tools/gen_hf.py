@@ -10,10 +10,11 @@ import tts
 import scenes as SC
 import formats as FM
 
-COLORS = {"国际": "#ff5c5c", "国内": "#ff8a4c", "时政": "#ff8a4c", "外交": "#9a7cff", "财经": "#ffb840",
-          "科技": "#40c8ff", "体育": "#4fdc8c", "娱乐": "#ff6eb4", "社会": "#f2d14b", "健康": "#5ee0c8",
-          "教育": "#7fa8ff", "环境": "#8ad94f", "军事": "#c0a080", "汽车": "#ff7f9e", "文化": "#d59cff"}
-PALETTE = ["#ff5c5c", "#40c8ff", "#4fdc8c", "#ffb840", "#9a7cff", "#ff6eb4"]
+# 分类色：偏暖、偏自然的颜色（砖红、赭黄、橄榄、青瓷绿……），不用霓虹蓝紫，避免一眼「AI 模板」
+COLORS = {"国际": "#e8604c", "国内": "#e88a4f", "时政": "#e88a4f", "外交": "#d9a35b", "财经": "#e8b449",
+          "科技": "#6dbfae", "体育": "#7cc68a", "娱乐": "#e58a9e", "社会": "#e6cf5c", "健康": "#8fd0b0",
+          "教育": "#b5c96a", "环境": "#93c65a", "军事": "#c0a080", "汽车": "#e89a8a", "文化": "#d6a77a"}
+PALETTE = ["#e8604c", "#6dbfae", "#7cc68a", "#e8b449", "#d6a77a", "#e58a9e"]
 
 
 # 每个栏目的名字、配色、开场和结尾。画面布局相同，配色和文案不同，一眼能分清栏目。
@@ -399,19 +400,19 @@ def build(data, times, dur, proj, spoken):
     <style>
       @font-face {{ font-family: "ZenHei"; src: url("assets/fonts/zh.woff2") format("woff2"); font-weight: 400 900; }}
       * {{ margin: 0; padding: 0; box-sizing: border-box; }}
-      html, body {{ width: 1080px; height: 1920px; overflow: hidden; background: #070a1c; }}
+      html, body {{ width: 1080px; height: 1920px; overflow: hidden; background: #0d0c0b; }}
       #root {{ position: relative; width: 100%; height: 100%; overflow: hidden; font-family: "ZenHei", sans-serif; color: #fff;
               background: {S["base"]}; }}
       #flow {{ position: absolute; inset: -10%; background: linear-gradient(125deg, {S["flow"]});
               background-size: 300% 300%; }}
-      #shade {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,10,40,0.42) 0%, rgba(8,10,40,0.22) 35%, rgba(8,10,40,0.30) 65%, rgba(8,10,40,0.55) 100%); }}
+      #shade {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12,10,8,0.40) 0%, rgba(12,10,8,0.20) 35%, rgba(12,10,8,0.28) 65%, rgba(12,10,8,0.55) 100%); }}
       {css_colors}
-      .glow {{ position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.65; }}
+      .glow {{ position: absolute; border-radius: 50%; filter: blur(130px); opacity: 0.42; }}
       #glowA {{ width: 780px; height: 780px; left: -240px; top: -100px; background: {S["glows"][0]}; }}
       #glowB {{ width: 720px; height: 720px; right: -260px; top: 1200px; background: {S["glows"][1]}; }}
-      #glowC {{ width: 620px; height: 620px; right: -160px; top: 300px; background: {S["glows"][2]}; opacity: 0.5; }}
-      #glowD {{ width: 680px; height: 680px; left: -200px; top: 900px; background: {S["glows"][3]}; opacity: 0.55; }}
-      #grid {{ position: absolute; inset: 0; opacity: 0.09;
+      #glowC {{ width: 620px; height: 620px; right: -160px; top: 300px; background: {S["glows"][2]}; opacity: 0.32; }}
+      #glowD {{ width: 680px; height: 680px; left: -200px; top: 900px; background: {S["glows"][3]}; opacity: 0.36; }}
+      #grid {{ position: absolute; inset: 0; opacity: 0;
               background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
               background-size: 90px 90px; }}
       #deco {{ position: absolute; left: 60px; top: 1650px; font-family: "Inter", sans-serif; font-size: 130px; font-weight: 900; line-height: 0.95;
@@ -427,7 +428,7 @@ def build(data, times, dur, proj, spoken):
       #hook .agenda {{ list-style: none; margin-top: 56px; }}
       .ag {{ display: flex; align-items: center; gap: 24px; font-size: 46px; font-weight: 700; padding: 16px 0;
              border-bottom: 2px solid rgba(255,255,255,0.10); white-space: nowrap; }}
-      .ag .num {{ flex: none; width: 62px; height: 62px; border-radius: 16px; background: var(--c); color: #0a0a18;
+      .ag .num {{ flex: none; width: 62px; height: 62px; border-radius: 16px; background: var(--c); color: #16120e;
                   text-align: center; line-height: 62px; font-size: 40px; font-weight: 900; }}
       #hook .big em {{ font-style: normal; color: #ffd84a; -webkit-text-stroke: 3px #ffd84a; }}
       #hook .chips {{ display: none; }}
@@ -437,19 +438,19 @@ def build(data, times, dur, proj, spoken):
       #hook .big.hookline ~ .agenda {{ margin-top: 30px; transform: scale(0.86); transform-origin: left top; }}
       #ask .opts {{ display: flex; gap: 18px; margin-top: 18px; }}
       #ask .opt {{ flex: 1; display: flex; align-items: center; gap: 14px; font-size: 44px; padding: 14px 20px; border-radius: 18px; background: rgba(255,255,255,0.16); }}
-      #ask .opt b {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1a2e; font-size: 38px; flex: none; }}
-      #ask .opt.o1 b {{ background: #5ee0ff; }}
-      #ask.big {{ font-size: 64px; line-height: 1.25; padding: 30px 34px; border-radius: 32px; background: rgba(10,8,20,0.55); }}
+      #ask .opt b {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1714; font-size: 38px; flex: none; }}
+      #ask .opt.o1 b {{ background: #9ad3b8; }}
+      #ask.big {{ font-size: 64px; line-height: 1.25; padding: 30px 34px; border-radius: 32px; background: rgba(14,12,10,0.55); }}
       #ask.big .opt {{ font-size: 52px; padding: 18px 22px; background: rgba(255,255,255,0.2); }}
       #ask .hint {{ font-size: 30px; color: rgba(255,255,255,0.75); margin-top: 12px; font-weight: 600; }}
       #ask {{ position: absolute; left: 80px; right: 180px; font-size: 46px; font-weight: 800; color: #fff; line-height: 1.3;
               background: rgba(0,0,0,0.28); border-radius: 22px; padding: 22px 28px; }}
-      .chip {{ font-size: 32px; padding: 8px 20px; border-radius: 999px; background: var(--c); color: #0a0a18; font-weight: 700; }}
+      .chip {{ font-size: 32px; padding: 8px 20px; border-radius: 999px; background: var(--c); color: #16120e; font-weight: 700; }}
       .scene {{ position: absolute; inset: 0; }}
       .ghost {{ position: absolute; right: 50px; top: 470px; font-size: 420px; font-weight: 900; line-height: 1; color: transparent;
                -webkit-text-stroke: 4px var(--c); opacity: 0.35; font-family: "ZenHei", sans-serif; }}
       .meta {{ position: absolute; left: 80px; top: 620px; display: flex; align-items: center; gap: 28px; }}
-      .tag {{ font-size: 50px; font-weight: 700; padding: 12px 36px; border-radius: 18px; background: var(--c); color: #0a0a18; }}
+      .tag {{ font-size: 50px; font-weight: 700; padding: 12px 36px; border-radius: 18px; background: var(--c); color: #16120e; }}
       .idx {{ font-size: 38px; color: #ffffff; text-shadow: 0 2px 8px rgba(0,0,0,0.35); letter-spacing: 2px; }}
       .title {{ position: absolute; left: 80px; right: 180px; top: 840px; transform-origin: left center; }}
       .tline {{ font-size: 92px; font-weight: 900; line-height: 1.3; white-space: nowrap; -webkit-text-stroke: 2px #fff; }}
@@ -466,7 +467,7 @@ def build(data, times, dur, proj, spoken):
       #recap {{ position: absolute; left: 80px; right: 180px; top: 580px; display: flex; flex-direction: column; gap: 26px; }}
       .rc {{ font-size: 48px; font-weight: 700; display: flex; align-items: center; gap: 24px; padding: 22px 28px; border-radius: 22px;
              background: rgba(255,255,255,0.07); border-left: 10px solid var(--c); }}
-      .rtag {{ font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #0a0a18; }}
+      .rtag {{ font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #16120e; }}
       #follow {{ position: absolute; left: 80px; right: 180px; top: 1420px; text-align: center; font-size: 50px; font-weight: 900;
                 padding: 22px; border-radius: 999px; background: #ff4646; }}
       #ailabel {{ position: absolute; left: 80px; top: 120px; font-size: 28px; color: rgba(255,255,255,0.92); padding: 6px 18px;
