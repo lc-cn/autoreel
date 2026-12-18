@@ -164,7 +164,7 @@ def check(cid):
         errs.append("schedule.days_ahead 应为 0–3")
     t = c.get("theme") or {}
     if not isinstance(t.get("flow"), str) or "%" not in t.get("flow", ""):
-        errs.append("theme.flow 应为 CSS 渐变色带，例如 \"#3a4fd8 0%, #7b3fd0 50%, #1f9cc4 100%\"")
+        errs.append("theme.flow 应为 CSS 渐变色带，例如 \"#1c1a18 0%, #3a221c 50%, #221f1c 100%\"")
     for k in ("base", "mark"):
         if not HEX.match(str(t.get(k, ""))):
             errs.append(f"theme.{k} 应为 #RRGGBB")

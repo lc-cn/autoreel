@@ -30,7 +30,7 @@ TYPES = ("text", "footage", "chart", "map", "timeline", "quote", "asset", "toon"
 CSS = """
       .bgw { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
       .bgw .bgv, .bgw .assetimg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }
-      .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,8,24,0.72) 0%, rgba(6,8,24,0.48) 30%, rgba(6,8,24,0.55) 58%, rgba(6,8,24,0.88) 100%); }
+      .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12,10,8,0.72) 0%, rgba(12,10,8,0.48) 30%, rgba(12,10,8,0.55) 58%, rgba(12,10,8,0.88) 100%); }
       .scene.over .title .tline { text-shadow: 0 6px 24px rgba(0,0,0,0.55); }
       .meta.top { top: 540px; }
       .title.small { top: 640px; }
@@ -42,7 +42,7 @@ CSS = """
       .viz .val { font-size: 34px; font-weight: 700; fill: #fff; }
       .viz .unit { font-size: 26px; fill: rgba(255,255,255,0.7); }
       .tlrow { position: absolute; left: 150px; right: 180px; display: flex; align-items: center; gap: 26px; }
-      .tlrow .yr { flex: none; font-size: 40px; font-weight: 900; color: #0a0a18; background: var(--c); padding: 8px 20px; border-radius: 14px; }
+      .tlrow .yr { flex: none; font-size: 40px; font-weight: 900; color: #16120e; background: var(--c); padding: 8px 20px; border-radius: 14px; }
       .tlrow .tx { font-size: 42px; font-weight: 700; line-height: 1.3; }
       .tlline { position: absolute; left: 112px; width: 6px; border-radius: 3px; background: rgba(255,255,255,0.35); transform-origin: top center; }
       .tldot { position: absolute; left: 103px; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 6px rgba(255,255,255,0.15); }
@@ -56,8 +56,8 @@ CSS = """
       .scene.toonsc .meta.top { top: 440px; }
       .scene.toonsc .title.small { top: 530px; }
       .scene.toonsc .title .tline { display: table; background: rgba(24,16,12,0.62); padding: 2px 22px 6px; border-radius: 16px; margin-bottom: 8px; }
-      .veil.toonhook { background: linear-gradient(180deg, rgba(6,8,24,0.78) 0%, rgba(6,8,24,0.66) 40%, rgba(6,8,24,0.2) 52%, rgba(6,8,24,0) 60%, rgba(6,8,24,0.4) 100%); }
-      .veil.toon { background: linear-gradient(180deg, rgba(6,8,24,0.55) 0%, rgba(6,8,24,0.30) 22%, rgba(6,8,24,0) 40%, rgba(6,8,24,0) 70%, rgba(6,8,24,0.45) 100%); }
+      .veil.toonhook { background: linear-gradient(180deg, rgba(12,10,8,0.78) 0%, rgba(12,10,8,0.66) 40%, rgba(12,10,8,0.2) 52%, rgba(12,10,8,0) 60%, rgba(12,10,8,0.4) 100%); }
+      .veil.toon { background: linear-gradient(180deg, rgba(12,10,8,0.55) 0%, rgba(12,10,8,0.30) 22%, rgba(12,10,8,0) 40%, rgba(12,10,8,0) 70%, rgba(12,10,8,0.45) 100%); }
       .credit { position: absolute; right: 190px; top: 1395px; font-size: 22px; color: rgba(255,255,255,0.7); background: rgba(0,0,0,0.35); padding: 4px 10px; border-radius: 8px; }
 """
 
