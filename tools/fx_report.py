@@ -15,6 +15,9 @@
   - 效果是各频道各自抽的，频道本身的跳出率高低会混进来，所以另给一列「比频道平均」：
     每期先减去本频道同时间窗内所有作品（含没有效果层的）的平均值，再按效果分组平均，比原始数字更公平
   - 大字快剪（kinetic）没有底部字幕和标注，只参与转场比较
+  - 抖音状态 144（没进推荐 / 不适宜公开）的作品数据不代表效果，剔除；143（之后被限互关可见）的保留，它被限前的数据是真实的
+  - 按播放加权时一条爆款能单独撑起一组，所以「可信」还要过一道检查：去掉播放最高的那期再比一次，
+    最好 / 最差的组不变、差距仍够，才算可信；否则降为「待观察」并写明是哪一期撑起来的
 """
 import datetime
 import os
@@ -88,22 +91,39 @@ def table(title, groups):
                           for g, a in groups)
 
 
-def verdict(groups):
-    """按「比频道平均」的 2 秒跳出率比较（越低越好）；附 5 秒完播率作参考。"""
+def pick(groups):
+    """返回 (最好组, 最差组, 差距, 是否够可信)；不够两组时返回 None。"""
     ok = [(g, a) for g, a in groups if a["d_bounce2s"] is not None and a["n"] > 0]
     if len(ok) < 2:
-        return "只有一组有数据，还没法比较。"
+        return None
     best = min(ok, key=lambda x: x[1]["d_bounce2s"])
     worst = max(ok, key=lambda x: x[1]["d_bounce2s"])
     gap = worst[1]["d_bounce2s"] - best[1]["d_bounce2s"]
-    sure = best[1]["n"] >= MIN_N and worst[1]["n"] >= MIN_N and gap >= GAP
+    return best, worst, gap, best[1]["n"] >= MIN_N and worst[1]["n"] >= MIN_N and gap >= GAP
+
+
+def verdict(groups, robust=None):
+    """按「比频道平均」的 2 秒跳出率比较（越低越好）；附 5 秒完播率作参考。
+    robust = (去掉播放最高一期后的分组, 那一期的标题)：去掉后结论变了就降为待观察。"""
+    p = pick(groups)
+    if not p:
+        return "只有一组有数据，还没法比较。"
+    best, worst, gap, sure = p
+    note = ""
+    if sure and robust:
+        q = pick(robust[0])
+        if not q or not q[3] or q[0][0] != best[0] or q[1][0] != worst[0]:
+            sure = False
+            note = (f"去掉播放最高的「{robust[1]}」后"
+                    + (f"变成「{q[0][0]}」最低（{f('d_bounce2s', q[0][1]['d_bounce2s'])}）、「{q[1][0]}」最高（{f('d_bounce2s', q[1][1]['d_bounce2s'])}），差 {q[2]:.1f} 个百分点" if q else "没法比较")
+                    + "，结论靠这一期撑着，降为待观察。")
     c5 = ""
     if best[1]["d_completion5s"] is not None and worst[1]["d_completion5s"] is not None:
         same = (best[1]["d_completion5s"] >= worst[1]["d_completion5s"])
         c5 = f"5 秒完播率{'同向' if same else '反向'}（{f('d_completion5s', best[1]['d_completion5s'])} vs {f('d_completion5s', worst[1]['d_completion5s'])}）。"
     return (f"{'**可信**' if sure else '待观察'}：扣掉频道差异后，2 秒跳出率最低的是「{best[0]}」（{f('d_bounce2s', best[1]['d_bounce2s'])}，{best[1]['n']} 期），"
             f"最高的是「{worst[0]}」（{f('d_bounce2s', worst[1]['d_bounce2s'])}，{worst[1]['n']} 期），差 {gap:.1f} 个百分点"
-            + ("。" if sure else f"（可信需要两组都至少 {MIN_N} 期、差距至少 {GAP:.0f} 个百分点）。") + c5)
+            + ("。" if sure else f"（可信需要两组都至少 {MIN_N} 期、差距至少 {GAP:.0f} 个百分点，且去掉播放最高的一期后不变）。") + c5 + note)
 
 
 def shortage(dim_rows, options):
@@ -123,9 +143,11 @@ def main(argv=None):
     since = (today - datetime.timedelta(days=days + SETTLE_DAYS)).isoformat()
 
     records = [h for h in analyze.lines(os.path.join(analyze.H, "发布记录.jsonl")) if h.get("fx") and (not only or h.get("channel") == only)]
-    rows = [r for r in analyze.load(today) if since < r["date"] <= settled and (not only or r["channel"] == only)]
+    rows = [r for r in analyze.load(today) if since < r["date"] <= settled and (not only or r["channel"] == only) and r.get("status_value") != 144]
     base = baselines(rows)
     fxrows = [r for r in rows if r.get("fx")]
+    top = max(fxrows, key=lambda r: r["m"].get("plays") or 0) if fxrows else None
+    base_wo = baselines([r for r in rows if r is not top])
     have_data = {analyze.norm(r["title"]) for r in analyze.load(today)}
     waiting = [h for h in records if h.get("date", "") > settled or analyze.norm(h.get("title")) not in have_data]
     name = {r["channel"]: r["name"] for r in analyze.load(today)}
@@ -143,9 +165,10 @@ def main(argv=None):
         dr = [r for r in fxrows if r["_v"]]
         have, lack = shortage(dr, options)
         groups = [(fx.NAMES.get(o, o), agg([r for r in dr if r["_v"] == o], base)) for o in options if have[o]]
+        wo = [(fx.NAMES.get(o, o), agg(rs, base_wo)) for o in options for rs in [[r for r in dr if r["_v"] == o and r is not top]] if rs]
         md.append(f"\n## {label}\n\n")
         if groups:
-            md.append(table(label, groups) + "\n" + verdict(groups) + "\n")
+            md.append(table(label, groups) + "\n" + verdict(groups, (wo, str(top["title"]).split("｜")[-1]) if top else None) + "\n")
         else:
             md.append("还没有可比较的作品。\n")
         if lack:
