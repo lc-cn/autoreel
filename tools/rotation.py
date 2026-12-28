@@ -89,7 +89,7 @@ def item_index(S):
 
 def format_for(S, date, n=None):
     """date：datetime.date 或 YYYY-MM-DD；n：速递频道的条目序号（不给就从发布记录算）。
-    没有权重时依次轮换（普通频道按天，速递频道按条；不同频道错开）；有权重时按权重抽，结果固定可复现。"""
+    没有权重时依次轮换（普通频道按天，速递频道按条；不同频道错开）；有权重时按权重均匀铺开，结果固定可复现。"""
     if isinstance(date, str):
         date = datetime.date.fromisoformat(date)
     fs = formats_of(S)
@@ -102,8 +102,10 @@ def format_for(S, date, n=None):
         return fs[(step + off) % len(fs)]
     import hashlib
     fs, p = weights_of(S)
-    key = f"{S.get('id', '')}|#{n}" if live else f"{S.get('id', '')}|{date.isoformat()}"
-    u = int(hashlib.md5(key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    # 每期独立随机抽会扎堆：快报实拍沉浸设的是 15%，2026-12-20～12-26 却抽到 14 条里的 5 条，周与周没法比。
+    # 改成按黄金分割步进：任意连续十来期里，各形式的占比都贴近设定的权重。
+    off = int(hashlib.md5(str(S.get("id", "")).encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    u = (off + step * 0.6180339887498949) % 1.0
     acc = 0.0
     for f, x in zip(fs, p):
         acc += x
