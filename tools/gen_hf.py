@@ -9,6 +9,8 @@ sys.path.insert(0, HERE)
 import tts
 import scenes as SC
 import formats as FM
+import layout as LY
+from layout import split_title  # noqa: F401
 
 # 分类色：偏暖、偏自然的颜色（砖红、赭黄、橄榄、青瓷绿……），不用霓虹蓝紫，避免一眼「AI 模板」
 COLORS = {"国际": "#e8604c", "国内": "#e88a4f", "时政": "#e88a4f", "外交": "#d9a35b", "财经": "#e8b449",
@@ -60,11 +62,10 @@ CUE_CHARS = "＋关注后面还有段每天一期不错过明天讲：·下"
 
 
 def follow_text(S):
+    """结尾「关注我 · 每天…」；有下期预告时换成「明天讲：…」。"""
     if NEXT:  # 隔天发的频道（schedule.days）下一期不是明天，说「下期讲」
         return f"{'下期' if (S.get('schedule') or {}).get('days') in ('odd', 'even') else '明天'}讲：{NEXT}"
-    """结尾「关注我 · 每天…」：口号本身以「每天」开头时不再重复。"""
-    sl = S.get("slogan", "")
-    return sl if sl.startswith("每天") else "每天" + sl
+    return LY.follow_text(S.get("slogan", ""))
 
 
 def color(tag, i=0):
@@ -135,16 +136,17 @@ E = html.escape
 
 def phrases(text, t0, t1, keep=()):
     """把一句口播按标点切成短语，按字数分配时间（中文无词边界）。"""
+    text = text.replace("|", "")  # 钩子句里指定断行用的 |，字幕里不显示
     parts = [p for p in re.split(r"(?<=[，。；！？、])", text) if p.strip()]
     merged = []
-    for p in parts:  # 太短的短语并到前一个
-        if merged and len(merged[-1]) + len(p) <= 15 and (len(p) <= 7 or len(merged[-1]) <= 7):
+    for p in parts:  # 太短的短语并到前一个；并完超过一行（13 字，不算句末标点）就不并，免得后面又从词中间切开
+        if merged and len(merged[-1]) + len(p) <= 14 and (len(p) <= 7 or len(merged[-1]) <= 7):
             merged[-1] += p
         else:
             merged.append(p)
     final = []
     for p in merged:  # 超过 13 字的短语按词语（jieba 分词）拆成均匀的几段，不切断词
-        if len(p) <= 13:
+        if len(p.rstrip("，。、；：！？")) <= 13:
             final.append(p); continue
         import rjieba, math
         words = []  # 日期、带单位的数字整体保留，其余用分词切
@@ -159,6 +161,8 @@ def phrases(text, t0, t1, keep=()):
         parts_n = math.ceil(len(p) / 13); goal = len(p) / parts_n
         cur = ""
         for w in words:
+            if w and w[0] in LY.CLOSING and cur:  # 标点跟着前面的字走，不能跑到下一条字幕开头
+                cur += w; continue
             if cur and (len(cur) + len(w) > 13 or len(cur) >= goal):
                 final.append(cur); cur = ""
             cur += w
@@ -187,16 +191,6 @@ def spoken_item(i, say, numbering="spoken"):
     return f"{CN_NUM[i]}，{say}" if numbering == "spoken" else say
 
 
-def split_title(t, n=8):
-    """标题超过 n 字时折成两行，断点靠近中间，且不切断数字/英文。"""
-    if "|" in t: return [x for x in t.split("|") if x][:2]
-    if len(t) <= n: return [t]
-    mid = len(t) / 2
-    ok = [k for k in range(2, len(t) - 1) if not (re.match(r"[0-9A-Za-z.%]", t[k - 1]) and re.match(r"[0-9A-Za-z.%]", t[k]))]
-    k = min(ok, key=lambda k: abs(k - mid)) if ok else int(mid)
-    return [t[:k], t[k:]]
-
-
 def ask_options(data):
     o = [str(x).strip() for x in (data.get("ask_options") or []) if str(x).strip()]
     return o[:2] if len(o) >= 2 else []
@@ -210,42 +204,6 @@ def ask_html(data, follow_top, top=None):
     btns = "".join(f'<span class="opt o{k}"><b>{"AB"[k]}</b>{E(x)}</span>' for k, x in enumerate(opts))
     return (f'<div id="ask"{" class=\"big\"" if top else ""} style="top:{top if top else follow_top + 140}px">💬 {E(tts.display_text(data["ask"]))}'
             + (f'<div class="opts">{btns}</div><div class="hint">评论区打 A 或 B</div>' if opts else "") + "</div>")
-
-
-def hook_lines(t, n=10):
-    """钩子句断行：用 | 指定；否则不超过 n 字一行，优先在中间附近的逗号、顿号后面断，重点（**…**）不拆开。"""
-    if "|" in t:
-        return [x for x in t.split("|") if x][:3]
-    plain = re.sub(r"\*\*", "", t)
-    if len(plain) <= n:
-        return [t]
-    # 在原文（含 ** 标记）里找断点：标点后面，且不在 ** 里面
-    cands, inside, cnt = [], False, 0
-    k = 0
-    while k < len(t):
-        if t.startswith("**", k):
-            inside = not inside; k += 2; continue
-        cnt += 1
-        if t[k] in "，、：；,;" and not inside:
-            cands.append((k + 1, cnt))
-        k += 1
-    mid = len(plain) / 2
-    good = [c for c in cands if abs(c[1] - mid) <= max(3, len(plain) / 4) and c[1] <= n + 2 and len(plain) - c[1] <= n + 2]
-    if good:
-        pos = min(good, key=lambda c: abs(c[1] - mid))[0]
-        return [t[:pos], t[pos:]]
-    if "**" in t:
-        return [t]
-    import rjieba
-    bounds, acc = [], 0
-    for w in rjieba.cut(plain):
-        acc += len(w)
-        bounds.append(acc)
-    closing = "」』）)》〉】，。、！？；：,.!?;:"
-    ok = [b for b in bounds[:-1] if b <= n + 1 and len(plain) - b <= n + 1 and plain[b] not in closing and plain[b - 1] not in "「『（(《〈【"]
-    ok = ok or [b for b in bounds[:-1] if plain[b] not in closing and plain[b - 1] not in "「『（(《〈【"] or bounds[:-1] or [int(mid)]
-    k = min(ok, key=lambda b: abs(b - mid))
-    return [plain[:k], plain[k:]]
 
 
 def subset_font(chars, out):
@@ -271,10 +229,8 @@ def build(data, times, dur, proj, spoken):
     hookline = tts.display_text(data.get("hook") or "").strip()
     if hookline:  # 稿子写了钩子句：开场第一屏就是这句话（大字），2 秒内抓住人
         raw = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", data["hook"])
-        hl = hook_lines(raw)
-        longest = max(len(re.sub(r"\*\*", "", x)) for x in hl)
-        hook_fs = max(60, min(96, int(800 / max(1, longest))))  # 按最长一行定字号，保证不再自动折行
-        hook_big = "<br />".join(re.sub(r"\*\*(.+?)\*\*", r"<em>\1</em>", E(x)) for x in hl)
+        hl, hook_fs = LY.fit_lines(raw, 10, 820, 96)  # 按最长一行定字号，保证不再自动折行
+        hook_big = LY.mark_html(hl)
     elif hook == "topic":
         hook_big = f"<em>{E(data.get('topic', S['name']))[:6]}</em>"
     elif hook == "date":
@@ -304,7 +260,8 @@ def build(data, times, dur, proj, spoken):
     scenes, bgs, js, kinds = [], [], [], []
     if hookline:  # 开场垫实拍：稿子写了 hook_bg 就用它，否则借用第一个实拍镜头的关键词
         sh = [(it.get("shot") or {}) for it in items]
-        hq = data.get("hook_toon") or data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))), None)
+        hq = SC.hook_query(data, [x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh
+                                  if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))])
         hb, hj = SC.hook_bg(ctx, hq, 0, hook_end)
         if hb:
             bgs.append(hb); js.extend(hj)
@@ -345,7 +302,7 @@ def build(data, times, dur, proj, spoken):
         for w in sorted(bold[li], key=len, reverse=True):
             if w and E(w) in html_p:
                 html_p, hit = html_p.replace(E(w), f"<em>{E(w)}</em>", 1), True
-        caps.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="5"><span>{html_p}</span></div>')
+        caps.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="5"><span{FM.cap_size(p, 852, 64)}>{html_p}</span></div>')
         js.append(f'tl.fromTo("#cap{k} span", {{y: 16, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.12, ease: "power2.out"}}, {T(s)});')
         if hit:
             js.append(f'tl.fromTo("#cap{k} em", {{scale: 1.35}}, {{scale: 1, duration: 0.3, ease: "back.out(3)"}}, {T(s)});')
@@ -376,7 +333,7 @@ def build(data, times, dur, proj, spoken):
             outro_style = "recap"
     build.outro_style = outro_style
     if outro_style == "recap":
-        recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span>{E(it["title"].replace("|", ""))}</div>' for i, it in enumerate(items))
+        recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span><span style="font-size:{LY.fit([it["title"].replace("|", "")], 690 - 34 * LY.em(it["tag"]), 48)}px">{E(it["title"].replace("|", ""))}</span></div>' for i, it in enumerate(items))
     else:  # 大问题 / 卡通：不列回顾，互动问题放大放到上方，关注按钮放在下方
         recap = ""
         follow_top = 1420
@@ -466,8 +423,8 @@ def build(data, times, dur, proj, spoken):
       #outro {{ position: absolute; inset: 0; }}
       #recap {{ position: absolute; left: 80px; right: 180px; top: 580px; display: flex; flex-direction: column; gap: 26px; }}
       .rc {{ font-size: 48px; font-weight: 700; display: flex; align-items: center; gap: 24px; padding: 22px 28px; border-radius: 22px;
-             background: rgba(255,255,255,0.07); border-left: 10px solid var(--c); }}
-      .rtag {{ font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #16120e; }}
+             background: rgba(255,255,255,0.07); border-left: 10px solid var(--c); white-space: nowrap; }}
+      .rtag {{ flex: none; font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #16120e; }}
       #follow {{ position: absolute; left: 80px; right: 180px; top: 1420px; text-align: center; font-size: 50px; font-weight: 900;
                 padding: 22px; border-radius: 999px; background: #ff4646; }}
       #ailabel {{ position: absolute; left: 80px; top: 120px; font-size: 28px; color: rgba(255,255,255,0.92); padding: 6px 18px;
@@ -500,7 +457,7 @@ def build(data, times, dur, proj, spoken):
       <div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="2">
         <div id="recap">{recap}</div>
         {ask_html(data, follow_top, ask_top)}
-        <div id="follow" style="top:{follow_top}px">关注我 · {E(follow_text(S))}</div>
+        <div id="follow" style="top:{follow_top}px;font-size:{LY.fit(["关注我 · " + follow_text(S)], 770, 50)}px">关注我 · {E(follow_text(S))}</div>
       </div>
       {"".join(caps)}
     </div>

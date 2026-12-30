@@ -21,6 +21,8 @@ import re
 import shutil
 import subprocess
 
+import layout as LY
+
 E = html.escape
 HERE = os.path.dirname(os.path.abspath(__file__))
 T = lambda x: f"{x:.3f}"
@@ -64,7 +66,10 @@ CSS = """
 
 def _text_parts(i, n, it, split_title, small=False):
     lines = split_title(it["title"])
-    tl_html = "".join(f'<div class="tline" id="s{i}-l{k}">' + "".join(f'<span class="ch">{E(c)}</span>' for c in ln) + "</div>" for k, ln in enumerate(lines))
+    size = 64 if small else 92
+    fs = LY.fit(lines, 820, size)
+    tfs = f' style="font-size:{fs}px"' if fs < size else ""
+    tl_html = "".join(f'<div class="tline" id="s{i}-l{k}"{tfs}>' + "".join(f'<span class="ch">{E(c)}</span>' for c in ln) + "</div>" for k, ln in enumerate(lines))
     meta = f'<div class="meta{" top" if small else ""}" id="s{i}-meta"><span class="tag">{E(it["tag"])}</span><span class="idx">{i + 1:02d} / {n:02d}</span></div>'
     title = f'<div class="title{" small" if small else ""}" id="s{i}-title">{tl_html}</div>'
     return meta, title
@@ -101,12 +106,14 @@ class Ctx:
         self.warnings = []
         self.used = []  # 用到的实拍素材和卡通镜头：[{file, query, where, toon?}]，make.py 按它抽检查帧
         self.cast = {}  # 稿子顶层的 cast：卡通角色的外观
+        self.picks = {}  # 稿子顶层的 picks：看过候选图后挑好的素材（见 pick_footage.py）
         self.risky = {}  # 讲到病死动物、事故、灾害、伤亡、手术的段落（"h" 是开场）：{段落: 命中的词}，这些段落不用实拍
         os.makedirs(f"{proj}/assets/media", exist_ok=True)
 
     def screen(self, data):
         """按口播内容标出敏感段落。这些段落即使搜索词本身无害（如 pig farm），配上口播也可能被平台判成
         「不适宜展示的画面」，所以整段不取实拍素材，退回文字画面；卡通、图表、地图不受影响。"""
+        self.picks = data.get("picks") or {}
         m = _RISKY_ZH.search(f"{data.get('hook') or ''} {data.get('title') or ''}")
         if m:
             self.risky["h"] = m.group(0)
@@ -140,11 +147,16 @@ class Ctx:
         if not footage.available():
             self.warnings.append("没有 PEXELS_API_KEY / PIXABAY_API_KEY，实拍镜头改为文字镜头")
             return None
+        pick = self.picks.get("hook" if head == "h" else query)
+        if pick and head == "h" and pick.get("query") not in (None, query):  # 挑完又改了开场关键词
+            pick = None
         r = footage.fetch(query, seconds + 0.6, f"{self.proj}/assets/media/f{i}.mp4", self.cache,
-                          exclude={u["url"] for u in self.used if u.get("url")})
+                          exclude={u["url"] for u in self.used if u.get("url")}, pick=pick)
         if not r:
             self.warnings.append(f"{where}没找到「{query}」的素材，改为文字镜头")
             return None
+        if not r.get("picked"):
+            self.warnings.append(f"{where}的实拍「{query}」没有先看图挑选，用的是搜索结果第一条，仔细核对检查帧")
         self.credits.append(f"{r['source']}" + (f" · {r['author']}" if r.get("author") else ""))
         self.used.append({"file": f"assets/media/f{i}.mp4", "query": query, "where": where, "url": r.get("url", "")})
         return f"assets/media/f{i}.mp4"
@@ -218,6 +230,13 @@ def numbering(S):
     return v if v in ("spoken", "visual", "none") else "spoken"
 
 
+def hook_query(data, qs):
+    """开场垫哪组实拍：稿子写了 hook_bg 就用它（写 "none" 表示不垫），否则借用正文第一组关键词。"""
+    if str(data.get("hook_bg") or "").strip().lower() == "none":
+        return data.get("hook_toon") or None
+    return data.get("hook_toon") or data.get("hook_bg") or next((q for q in qs if q and not isinstance(q, dict)), None)
+
+
 def hook_bg(ctx, query, s, e):
     """开场钩子句下面垫一段实拍视频（有素材密钥时）；返回 (背景层 html, js)。没有素材就返回空，开场照常只显示文字。"""
     if not query:
@@ -286,7 +305,7 @@ def render(i, n, it, s, e, S, ctx, split_title):
 # ───────── 各类镜头 ─────────
 def _text(i, n, it, shot, s, e, S, ctx, split_title):
     meta, title = _text_parts(i, n, it, split_title)
-    html_ = f'<div class="ghost" id="s{i}-ghost">{i + 1:02d}</div>{meta}{title}<div class="bar" id="s{i}-bar"></div>'
+    html_ = f'<div class="ghost" id="s{i}-ghost">{i + 1}</div>{meta}{title}<div class="bar" id="s{i}-bar"></div>'
     js = _text_js(i, s, e)
     js.append(f'tl.fromTo("#s{i}-title", {{scale: 1}}, {{scale: 1.04, duration: {T(e - s - 0.6)}, ease: "none"}}, {T(s + 0.5)});')
     js.append(_exit_js(i, e, f"#s{i}-title, #s{i}-meta, #s{i}-ghost, #s{i}-bar"))

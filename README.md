@@ -105,7 +105,7 @@
 | `.claude/skills/autoreel-channel/` | 频道管理技能：交互式新建、编辑、停用频道 |
 | `.claude/skills/autoreel-setup/` | 安装与定时任务向导：按你的 AI 工具建好定时任务 |
 | `schedulers/` | 没有定时任务功能的 AI 工具用：GitHub Actions、本机 cron / launchd 模板 |
-| `tools/` | `make.py` 一条命令出片、`notify.py` webhook 通知、`gen_hf.py` 生成视频工程和文案、`scenes.py` 分镜画面、`footage.py` 实拍素材、`mapsvg.mjs` 地图、`tts.py` 配音、`voice_qc.py` 配音清晰度检查、`voices/` 内置音色、`make_cover.py` 封面、`check_channel.py` 频道检查与预览、`palettes.json` 配色预设、`push_clip.sh` 推送、`sync_upstream.py` 同步上游更新、`setup.sh` 安装 |
+| `tools/` | `make.py` 一条命令出片、`notify.py` webhook 通知、`gen_hf.py` 生成视频工程和文案、`scenes.py` 分镜画面、`footage.py` 实拍素材、`pick_footage.py` 实拍看图挑选、`layout.py` 断行和字号、`check_layout.py` 渲染前排版检查、`mapsvg.mjs` 地图、`tts.py` 配音、`voice_qc.py` 配音清晰度检查、`voices/` 内置音色、`make_cover.py` 封面、`check_channel.py` 频道检查与预览、`palettes.json` 配色预设、`push_clip.sh` 推送、`sync_upstream.py` 同步上游更新、`setup.sh` 安装 |
 | `extension/` | Chrome 插件（Manifest V3） |
 | `prompts/` | 定时任务指令模板 |
 

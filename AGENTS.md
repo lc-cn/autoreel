@@ -19,6 +19,7 @@
 
 - **你负责需要判断的部分**：按频道的 `brief.md` 搜索资料、核实事实、写出稿子 `script.json`、看检查帧确认画面没问题。
 - **图文类频道**（`channel.json` 的 `kind` 是 `article` 长文 / `note` 图文 / `text` 短文案）：写 `post-src.json`，用 `python3 tools/make_post.py <频道> <post-src.json>` 检查、配图、打包，看过检查图再 `--push-only --notify`。发布由 PostDeck 完成。详见 autoreel 技能「图文类频道」。
+- **实拍先看图再挑**：稿子里有实拍时，出片前先运行 `python3 tools/pick_footage.py <频道> <script.json> --work <工作目录>` 看候选图，再用 `--set` 写回选择；没有合适的写 `none`，不凑合。
 - **脚本负责其余部分**：`python3 tools/make.py <频道> <script.json>` 完成配音、画面、检查和渲染，返回 2 表示需要改稿，按输出改好再运行。然后逐张看 `frames/` 里的检查帧（带「实拍」的帧要和这一段口播对得上，素材库会搜错；病死或受伤的动物、事故灾害现场、血腥、尸体、医疗创伤一律不能出现，见 autoreel 技能「不配敏感画面」），通过后再用 `--push-only --notify` 推送并通知。
 
 ## 必须遵守

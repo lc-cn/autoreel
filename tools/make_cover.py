@@ -10,6 +10,8 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import layout as LY
+
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 STOPS = [(0.0, (32, 29, 26)), (0.45, (50, 40, 34)), (0.75, (74, 38, 30)), (1.0, (30, 27, 25))]  # 默认：报刊墨红（快报）
 GLOWS = ["#9e3b2a", "#b8893f"]
@@ -53,8 +55,7 @@ def _background(w, h, stops=STOPS, glows=((158, 59, 42), (184, 137, 63))):
 
 
 def follow_text(S):
-    sl = S.get("slogan", "")
-    return sl if sl.startswith("每天") else "每天" + sl
+    return LY.follow_text(S.get("slogan", ""))
 
 
 def _fit(d, text, size, max_w, min_size=28):
@@ -97,7 +98,7 @@ def render(data, w, h, color_of, S=None):
         sub = f"今日 {len(items)} {S.get('hook_unit', '条')} · {S['slogan']}"
     hook_txt = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", str(data.get("hook") or "")).strip()
     if hook_txt:  # 有钩子句：封面上方放大字钩子（重点词黄色），在主页格子里一眼看出讲什么
-        lines = [x for x in hook_txt.split("|") if x] if "|" in hook_txt else _split_hook(hook_txt)
+        lines = LY.split_lines(hook_txt, 10)
         plain = [re.sub(r"\*\*", "", x) for x in lines]
         hf = _f(max(int(big * 0.55), min(int(big * 1.05), int((w - 2 * pad) / max(len(x) for x in plain)))))
         for ln in lines:
@@ -145,23 +146,6 @@ def render(data, w, h, color_of, S=None):
     return img
 
 
-def _split_hook(t, n=10):
-    """钩子句分两行：优先在靠近中间的逗号后断开。"""
-    plain = re.sub(r"\*\*", "", t)
-    if len(plain) <= n:
-        return [t]
-    best, cnt, inside = None, 0, False
-    k = 0
-    while k < len(t):
-        if t.startswith("**", k):
-            inside = not inside; k += 2; continue
-        cnt += 1
-        if t[k] in "，、：；,;" and not inside and (best is None or abs(cnt - len(plain) / 2) < abs(best[1] - len(plain) / 2)):
-            best = (k + 1, cnt)
-        k += 1
-    return [t[:best[0]], t[best[0]:]] if best else [t]
-
-
 def b64jpeg(img):
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=90)
@@ -170,7 +154,7 @@ def b64jpeg(img):
 
 def _hook_lines(data, n=9):
     t = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", str(data.get("hook") or data.get("headline") or data.get("topic") or "")).strip()
-    return [x for x in t.split("|") if x] if "|" in t else _split_hook(t, n)
+    return LY.split_lines(t, n)
 
 
 def _draw_hook(d, lines, x0, y, max_w, size, center=False, shadow=True):
@@ -242,13 +226,13 @@ def render_hook(data, w, h, color_of, S):
     d.text((pad, pad), S["name"], font=nf, fill=(255, 255, 255, 220))
     d.rounded_rectangle((pad, pad + nf.size + 18, pad + 90, pad + nf.size + 30), 6, fill=_hex(S.get("mark", MARK)))
     lines = _hook_lines(data, 6 if w < h else 9)
-    fs = int(min(w, h) * 0.16)
+    fs = int(min(w, h) * (0.16 if w < h or len(lines) < 3 else 0.14))
     block = int(fs * 1.2) * len(lines)
     _draw_hook(d, lines, pad, (h - block) // 2 - int(h * 0.03), w - 2 * pad, fs)
     x, y = pad, h - pad - int(min(w, h) * 0.06)
     tf = _f(int(min(w, h) * 0.034))
     for i, it in enumerate(data["items"][:4]):
-        t = it.get("title", "").replace("|", "")[:8]
+        t = LY.split_title(it.get("title", ""), 9)[0][:9]  # 取标题的第一行，不从词中间切断
         tl = d.textlength(t, font=tf)
         if x + tl + 40 > w - pad:
             break
