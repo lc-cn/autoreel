@@ -10,6 +10,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import layout as LY
 try:
     import budget
 except ImportError:
@@ -18,7 +19,9 @@ except ImportError:
     import budget
 
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
-STOPS = [(0.0, (58, 79, 216)), (0.3, (123, 63, 208)), (0.6, (31, 156, 196)), (1.0, (208, 74, 140))]
+STOPS = [(0.0, (32, 29, 26)), (0.45, (50, 40, 34)), (0.75, (74, 38, 30)), (1.0, (30, 27, 25))]  # 默认：报刊墨红（快报）
+GLOWS = ["#9e3b2a", "#b8893f"]
+MARK = "#e5432f"
 
 
 def _f(size):
@@ -33,34 +36,32 @@ def _lerp(stops, t):
     return stops[-1][1]
 
 
-def _background(w, h, stops=STOPS, glows=((91, 124, 255), (255, 95, 162))):
-    # 斜向渐变 + 柔光 + 暗角，与视频背景同色系
+def _background(w, h, stops=STOPS, glows=((158, 59, 42), (184, 137, 63))):
+    # 斜向渐变 + 淡淡的柔光 + 底部压暗 + 细颗粒，与视频背景同色系。
+    # 压暗用频道自己最深的颜色（不再统一压一层藏青色），不画网格线：网格 + 大光晕是一眼「AI 模板」的来源。
     small = Image.new("RGB", (64, 64))
     px = small.load()
     for y in range(64):
         for x in range(64):
             px[x, y] = _lerp(stops, (x + y) / 126)
     img = small.resize((w, h), Image.BICUBIC)
-    glow = Image.new("RGB", (w, h), (0, 0, 0))
+    glow = Image.new("RGB", (w // 4, h // 4), (0, 0, 0))
     d = ImageDraw.Draw(glow)
-    d.ellipse((-w * 0.25, -h * 0.1, w * 0.5, h * 0.45), fill=tuple(glows[0]))
-    d.ellipse((w * 0.6, h * 0.6, w * 1.3, h * 1.2), fill=tuple(glows[1]))
-    glow = glow.filter(ImageFilter.GaussianBlur(min(w, h) // 6))
-    img = Image.blend(img, glow, 0.35)
-    shade = Image.new("RGB", (w, h), (8, 10, 40))
-    mask = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(25 + v * 0.35))  # 上浅下深，保留配色特征，底部压暗保证白字清晰
+    q = lambda *v: tuple(int(a / 4) for a in v)
+    d.ellipse(q(-w * 0.25, -h * 0.1, w * 0.5, h * 0.45), fill=tuple(glows[0]))
+    d.ellipse(q(w * 0.6, h * 0.6, w * 1.3, h * 1.2), fill=tuple(glows[1]))
+    glow = glow.filter(ImageFilter.GaussianBlur(min(w, h) // 24)).resize((w, h), Image.BICUBIC)
+    img = Image.blend(img, glow, 0.22)
+    dark = min((tuple(c) for _, c in stops), key=sum)
+    shade = Image.new("RGB", (w, h), tuple(int(v * 0.4) for v in dark))
+    mask = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(20 + v * 0.4))  # 上浅下深，底部压暗保证白字清晰
     img = Image.composite(shade, img, mask)
-    grid = ImageDraw.Draw(img, "RGBA")
-    for x in range(0, w, 90):
-        grid.line((x, 0, x, h), fill=(255, 255, 255, 18))
-    for y in range(0, h, 90):
-        grid.line((0, y, w, y), fill=(255, 255, 255, 18))
-    return img
+    grain = Image.effect_noise((w // 2, h // 2), 18).resize((w, h), Image.NEAREST)  # 细颗粒，去掉数码渐变的塑料感
+    return Image.blend(img, Image.merge("RGB", (grain,) * 3), 0.05)
 
 
 def follow_text(S):
-    sl = S.get("slogan", "")
-    return sl if sl.startswith("每天") else "每天" + sl
+    return LY.follow_text(S.get("slogan", ""))
 
 
 def _fit(d, text, size, max_w, min_size=28):
@@ -74,8 +75,8 @@ def _hex(c):
 
 
 def render(data, w, h, color_of, S=None):
-    S = S or {"name": "热点快报", "slogan": "一分钟看懂天下事", "stops": STOPS, "mark": "#ff4646"}
-    img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", ["#5b7cff", "#ff5fa2"])[:2]])
+    S = S or {"name": "热点快报", "slogan": "一分钟看懂天下事", "stops": STOPS, "mark": MARK}
+    img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", GLOWS)[:2]])
     d = ImageDraw.Draw(img, "RGBA")
     pad = int(w * 0.075)
     m = re.search(r"(\d+)月(\d+)日", data.get("date", ""))
@@ -107,7 +108,7 @@ def render(data, w, h, color_of, S=None):
     bf = _f(int(big * 0.42))
     badge_h = int(bf.size * 1.5) + int(h * 0.025) if badge else 0
     if hook_txt:
-        lines = [x for x in hook_txt.split("|") if x] if "|" in hook_txt else _split_hook(hook_txt)
+        lines = LY.split_lines(hook_txt, 10)
         plain = [re.sub(r"\*\*", "", x) for x in lines]
         cap = 1.05 if amode == "full" else 1.25  # 下面不列标题时钩子句可以更大
         hf = _f(max(int(big * 0.55), min(int(big * cap), int((w - 2 * pad) / max(len(x) for x in plain)))))
@@ -187,23 +188,6 @@ def render(data, w, h, color_of, S=None):
     return img
 
 
-def _split_hook(t, n=10):
-    """钩子句分两行：优先在靠近中间的逗号后断开。"""
-    plain = re.sub(r"\*\*", "", t)
-    if len(plain) <= n:
-        return [t]
-    best, cnt, inside = None, 0, False
-    k = 0
-    while k < len(t):
-        if t.startswith("**", k):
-            inside = not inside; k += 2; continue
-        cnt += 1
-        if t[k] in "，、：；,;" and not inside and (best is None or abs(cnt - len(plain) / 2) < abs(best[1] - len(plain) / 2)):
-            best = (k + 1, cnt)
-        k += 1
-    return [t[:best[0]], t[best[0]:]] if best else [t]
-
-
 def b64jpeg(img):
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=90)
@@ -212,7 +196,7 @@ def b64jpeg(img):
 
 def _hook_lines(data, n=9):
     t = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", str(data.get("hook") or data.get("headline") or data.get("topic") or "")).strip()
-    return [x for x in t.split("|") if x] if "|" in t else _split_hook(t, n)
+    return LY.split_lines(t, n)
 
 
 def _draw_hook(d, lines, x0, y, max_w, size, center=False, shadow=True):
@@ -246,12 +230,12 @@ def render_scene(data, w, h, still, S):
     """卡通期封面：故事画面铺满，下方压暗放大字钩子，左上角频道名。横版：左边画面，右边大字。"""
     if w > h:
         left = render_scene_img(w * 56 // 100, h, still)
-        img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", ["#5b7cff", "#ff5fa2"])[:2]])
+        img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", GLOWS)[:2]])
         img.paste(left, (0, 0))
         d = ImageDraw.Draw(img, "RGBA")
         x0, pad = left.width + int(w * 0.04), int(w * 0.04)
         nf = _f(int(h * 0.05))
-        d.rounded_rectangle((x0, pad, x0 + d.textlength(S["name"], font=nf) + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", "#ff4646")) + (235,))
+        d.rounded_rectangle((x0, pad, x0 + d.textlength(S["name"], font=nf) + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", MARK)) + (235,))
         d.text((x0 + 24, pad + 12), S["name"], font=nf, fill=(20, 12, 8))
         lines = _hook_lines(data, 6)
         fs = int(h * 0.12)
@@ -266,7 +250,7 @@ def render_scene(data, w, h, still, S):
     nf = _f(int(min(w, h) * 0.05))
     name = S["name"]
     tw = d.textlength(name, font=nf)
-    d.rounded_rectangle((pad, pad, pad + tw + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", "#ff4646")) + (235,))
+    d.rounded_rectangle((pad, pad, pad + tw + 48, pad + nf.size + 30), 20, fill=_hex(S.get("mark", MARK)) + (235,))
     d.text((pad + 24, pad + 12), name, font=nf, fill=(20, 12, 8))
     lines = _hook_lines(data, 9 if w < h else 12)
     fs = int(min(w, h) * (0.11 if w < h else 0.1))
@@ -277,20 +261,20 @@ def render_scene(data, w, h, still, S):
 
 def render_hook(data, w, h, color_of, S):
     """大字封面：渐变底上只放钩子句，字号尽量大，下方一排分段标签。"""
-    img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", ["#5b7cff", "#ff5fa2"])[:2]])
+    img = _background(w, h, S["stops"], [_hex(g) for g in S.get("glows", GLOWS)[:2]])
     d = ImageDraw.Draw(img, "RGBA")
     pad = int(w * 0.08)
     nf = _f(int(min(w, h) * 0.045))
     d.text((pad, pad), S["name"], font=nf, fill=(255, 255, 255, 220))
-    d.rounded_rectangle((pad, pad + nf.size + 18, pad + 90, pad + nf.size + 30), 6, fill=_hex(S.get("mark", "#ff4646")))
+    d.rounded_rectangle((pad, pad + nf.size + 18, pad + 90, pad + nf.size + 30), 6, fill=_hex(S.get("mark", MARK)))
     lines = _hook_lines(data, 6 if w < h else 9)
-    fs = int(min(w, h) * 0.16)
+    fs = int(min(w, h) * (0.16 if w < h or len(lines) < 3 else 0.14))
     block = int(fs * 1.2) * len(lines)
     _draw_hook(d, lines, pad, (h - block) // 2 - int(h * 0.03), w - 2 * pad, fs)
     x, y = pad, h - pad - int(min(w, h) * 0.06)
     tf = _f(int(min(w, h) * 0.034))
     for i, it in enumerate(data["items"][:4]):
-        t = it.get("title", "").replace("|", "")[:8]
+        t = LY.split_title(it.get("title", ""), 9)[0][:9]  # 取标题的第一行，不从词中间切断
         tl = d.textlength(t, font=tf)
         if x + tl + 40 > w - pad:
             break
@@ -314,7 +298,7 @@ def pick_style(data, S, has_still):
 
 def covers(data, color_of, S=None, still=None):
     """返回 {"portrait": base64, "landscape": base64, "style": 版式}（JPEG）。still：卡通期的一帧画面（PIL Image）。"""
-    S = S or {"name": "热点快报", "slogan": "一分钟看懂天下事", "stops": STOPS, "mark": "#ff4646"}
+    S = S or {"name": "热点快报", "slogan": "一分钟看懂天下事", "stops": STOPS, "mark": MARK}
     style = pick_style(data, S, still is not None)
     fn = {"scene": lambda w, h: render_scene(data, w, h, still, S), "hook": lambda w, h: render_hook(data, w, h, color_of, S),
           "list": lambda w, h: render(data, w, h, color_of, S)}[style]

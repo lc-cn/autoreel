@@ -5,6 +5,7 @@
 
 用法（被 gen_hf.py 调用）：
     fetch(query, seconds, out_path, cache_dir) -> {"path", "source", "author", "url"} 或 None（找不到 / 没有密钥）
+    fetch(..., pick=看图挑好的那一段)          # 见 pick_footage.py；没挑过就取搜索结果靠前、够长的
 """
 import hashlib
 import json
@@ -73,7 +74,7 @@ def _pexels(query, seconds):
         if files:
             out.append({"src": files[0]["link"], "dur": v.get("duration", 0), "source": "Pexels",
                         "author": (v.get("user") or {}).get("name", ""), "url": v.get("url", ""),
-                        "desc": " ".join(str(t) for t in (v.get("tags") or []))})
+                        "desc": " ".join(str(t) for t in (v.get("tags") or [])), "thumb": v.get("image", "")})
     return out
 
 
@@ -89,9 +90,23 @@ def _pixabay(query, seconds):
         f = next((vids[k] for k in ("large", "medium") if vids.get(k, {}).get("url") and vids[k].get("height", 0) >= 1080), None)
         if f:
             out.append({"src": f["url"], "dur": v.get("duration", 0), "source": "Pixabay", "author": v.get("user", ""),
-                        "url": v.get("pageURL", ""), "desc": v.get("tags", ""), "portrait": f.get("height", 0) > f.get("width", 0)})
+                        "url": v.get("pageURL", ""), "desc": v.get("tags", ""), "portrait": f.get("height", 0) > f.get("width", 0),
+                        "thumb": next((vids[k]["thumbnail"] for k in ("tiny", "small", "medium", "large") if vids.get(k, {}).get("thumbnail")), "")})
     out.sort(key=lambda x: not x.get("portrait"))  # 竖屏优先
     return out
+
+
+def candidates(query, limit=12):
+    """给人（或 AI）看图挑选用：两家素材库里和 query 相关的片段，去掉敏感画面和不到 3 秒的，按相关度排。"""
+    if not query or sensitive(query):
+        return []
+    out = []
+    for finder in (_pexels, _pixabay):
+        try:
+            out += finder(query, 3)
+        except Exception as e:
+            print(f"素材：{finder.__name__[1:]} 搜索「{query}」失败：{e}", file=sys.stderr)
+    return [c for c in out if c["dur"] >= 3 and c.get("thumb") and not (sensitive(c.get("url")) or sensitive(c.get("desc")))][:limit]
 
 
 def _normalize(src, seconds, out):
@@ -106,7 +121,7 @@ def _normalize(src, seconds, out):
     return out
 
 
-def fetch(query, seconds, out_path, cache_dir, exclude=()):
+def fetch(query, seconds, out_path, cache_dir, exclude=(), pick=None):
     """exclude：这一期已经用过的素材页面地址，同一段素材不在一期里出现两次。
     搜索词或素材本身涉及敏感画面（见 _SENSITIVE）时不取，返回 None，调用方会退回文字画面。"""
     if not query:
@@ -120,15 +135,17 @@ def fetch(query, seconds, out_path, cache_dir, exclude=()):
         _normalize(fake, seconds, out_path)
         return {"source": "本地测试素材", "author": "", "url": "", "path": out_path}
     os.makedirs(cache_dir, exist_ok=True)
-    tag = hashlib.md5(f"{query}|{seconds:.1f}".encode()).hexdigest()[:12]
+    pick = pick if pick and pick.get("src") and not (sensitive(pick.get("url")) or sensitive(pick.get("desc"))) else None
+    tag = hashlib.md5((f"{pick['url']}|{seconds:.1f}" if pick else f"{query}|{seconds:.1f}").encode()).hexdigest()[:12]
     cached = os.path.join(cache_dir, f"{tag}.mp4")
     meta_f = cached + ".json"
     if os.path.exists(cached) and os.path.exists(meta_f):
         info = json.load(open(meta_f))
         if info.get("url") not in exclude and not (sensitive(info.get("url")) or sensitive(info.get("desc"))):
             _copy(cached, out_path)
-            return {**info, "path": out_path}
-    for finder in (_pexels, _pixabay):
+            return {**info, "path": out_path, "picked": bool(pick)}
+    finders = ([lambda q, s: [pick]] if pick else []) + [_pexels, _pixabay]
+    for finder in finders:
         try:
             cands = finder(query, seconds)
         except Exception as e:
@@ -150,7 +167,7 @@ def fetch(query, seconds, out_path, cache_dir, exclude=()):
                 json.dump(info, open(meta_f, "w"), ensure_ascii=False)
                 _copy(cached, out_path)
                 print(f"素材：「{query}」← {c['source']} · {c['author']}", file=sys.stderr)
-                return {**info, "path": out_path}
+                return {**info, "path": out_path, "picked": c is pick}
             except Exception as e:
                 print(f"素材：下载或处理失败（{e}），换下一个", file=sys.stderr)
             finally:

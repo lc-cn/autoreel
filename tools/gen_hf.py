@@ -10,11 +10,14 @@ import tts
 import scenes as SC
 import budget
 import formats as FM
+import layout as LY
+from layout import split_title  # noqa: F401
 
-COLORS = {"国际": "#ff5c5c", "国内": "#ff8a4c", "时政": "#ff8a4c", "外交": "#9a7cff", "财经": "#ffb840",
-          "科技": "#40c8ff", "体育": "#4fdc8c", "娱乐": "#ff6eb4", "社会": "#f2d14b", "健康": "#5ee0c8",
-          "教育": "#7fa8ff", "环境": "#8ad94f", "军事": "#c0a080", "汽车": "#ff7f9e", "文化": "#d59cff"}
-PALETTE = ["#ff5c5c", "#40c8ff", "#4fdc8c", "#ffb840", "#9a7cff", "#ff6eb4"]
+# 分类色：偏暖、偏自然的颜色（砖红、赭黄、橄榄、青瓷绿……），不用霓虹蓝紫，避免一眼「AI 模板」
+COLORS = {"国际": "#e8604c", "国内": "#e88a4f", "时政": "#e88a4f", "外交": "#d9a35b", "财经": "#e8b449",
+          "科技": "#6dbfae", "体育": "#7cc68a", "娱乐": "#e58a9e", "社会": "#e6cf5c", "健康": "#8fd0b0",
+          "教育": "#b5c96a", "环境": "#93c65a", "军事": "#c0a080", "汽车": "#e89a8a", "文化": "#d6a77a"}
+PALETTE = ["#e8604c", "#6dbfae", "#7cc68a", "#e8b449", "#d6a77a", "#e58a9e"]
 
 
 # 每个栏目的名字、配色、开场和结尾。画面布局相同，配色和文案不同，一眼能分清栏目。
@@ -124,16 +127,17 @@ E = html.escape
 
 def phrases(text, t0, t1, keep=()):
     """把一句口播按标点切成短语，按字数分配时间（中文无词边界）。"""
+    text = text.replace("|", "")  # 钩子句里指定断行用的 |，字幕里不显示
     parts = [p for p in re.split(r"(?<=[，。；！？、])", text) if p.strip()]
     merged = []
-    for p in parts:  # 太短的短语并到前一个
-        if merged and len(merged[-1]) + len(p) <= 15 and (len(p) <= 7 or len(merged[-1]) <= 7):
+    for p in parts:  # 太短的短语并到前一个；并完超过一行（13 字，不算句末标点）就不并，免得后面又从词中间切开
+        if merged and len(merged[-1]) + len(p) <= 14 and (len(p) <= 7 or len(merged[-1]) <= 7):
             merged[-1] += p
         else:
             merged.append(p)
     final = []
     for p in merged:  # 超过 13 字的短语按词语（jieba 分词）拆成均匀的几段，不切断词
-        if len(p) <= 13:
+        if len(p.rstrip("，。、；：！？")) <= 13:
             final.append(p); continue
         import rjieba, math
         words = []  # 日期、带单位的数字整体保留，其余用分词切
@@ -148,6 +152,8 @@ def phrases(text, t0, t1, keep=()):
         parts_n = math.ceil(len(p) / 13); goal = len(p) / parts_n
         cur = ""
         for w in words:
+            if w and w[0] in LY.CLOSING and cur:  # 标点跟着前面的字走，不能跑到下一条字幕开头
+                cur += w; continue
             if cur and (len(cur) + len(w) > 13 or len(cur) >= goal):
                 final.append(cur); cur = ""
             cur += w
@@ -173,21 +179,6 @@ CN_NUM = "一二三四五六七八九十"
 spoken_item = budget.spoken_item  # 口播不念分类；numbering 为 spoken 时前面念「一、二、三……」
 
 
-def split_title(t, n=8):
-    """标题超过 n 字时折成两行，断点靠近中间，且不切断数字/英文。"""
-    if "|" in t: return [x for x in t.split("|") if x][:2]
-    if len(t) <= n: return [t]
-    mid = len(t) / 2
-    bounds, acc = set(), 0  # 优先断在词语之间（分词），不行再退回逐字
-    for w in SC._tokens(t)[:-1]:
-        acc += len(w)
-        bounds.add(acc)
-    ok = [k for k in range(2, len(t) - 1) if not (re.match(r"[0-9A-Za-z.%]", t[k - 1]) and re.match(r"[0-9A-Za-z.%]", t[k]))]
-    ok = [k for k in ok if k in bounds] or ok
-    k = min(ok, key=lambda k: abs(k - mid)) if ok else int(mid)
-    return [t[:k], t[k:]]
-
-
 ask_options = budget.ask_options
 
 
@@ -199,42 +190,6 @@ def ask_html(data, follow_top, top=None):
     btns = "".join(f'<span class="opt o{k}"><b>{"AB"[k]}</b>{E(x)}</span>' for k, x in enumerate(opts))
     return (f'<div id="ask"{" class=\"big\"" if top else ""} style="top:{top if top else follow_top + 140}px">💬 {E(tts.display_text(data["ask"]))}'
             + (f'<div class="opts">{btns}</div><div class="hint">评论区打 A 或 B</div>' if opts else "") + "</div>")
-
-
-def hook_lines(t, n=10):
-    """钩子句断行：用 | 指定；否则不超过 n 字一行，优先在中间附近的逗号、顿号后面断，重点（**…**）不拆开。"""
-    if "|" in t:
-        return [x for x in t.split("|") if x][:3]
-    plain = re.sub(r"\*\*", "", t)
-    if len(plain) <= n:
-        return [t]
-    # 在原文（含 ** 标记）里找断点：标点后面，且不在 ** 里面
-    cands, inside, cnt = [], False, 0
-    k = 0
-    while k < len(t):
-        if t.startswith("**", k):
-            inside = not inside; k += 2; continue
-        cnt += 1
-        if t[k] in "，、：；,;" and not inside:
-            cands.append((k + 1, cnt))
-        k += 1
-    mid = len(plain) / 2
-    good = [c for c in cands if abs(c[1] - mid) <= max(3, len(plain) / 4) and c[1] <= n + 2 and len(plain) - c[1] <= n + 2]
-    if good:
-        pos = min(good, key=lambda c: abs(c[1] - mid))[0]
-        return [t[:pos], t[pos:]]
-    if "**" in t:
-        return [t]
-    import rjieba
-    bounds, acc = [], 0
-    for w in rjieba.cut(plain):
-        acc += len(w)
-        bounds.append(acc)
-    closing = "」』）)》〉】，。、！？；：,.!?;:"
-    ok = [b for b in bounds[:-1] if b <= n + 1 and len(plain) - b <= n + 1 and plain[b] not in closing and plain[b - 1] not in "「『（(《〈【"]
-    ok = ok or [b for b in bounds[:-1] if plain[b] not in closing and plain[b - 1] not in "「『（(《〈【"] or bounds[:-1] or [int(mid)]
-    k = min(ok, key=lambda b: abs(b - mid))
-    return [plain[:k], plain[k:]]
 
 
 def subset_font(chars, out):
@@ -260,10 +215,8 @@ def build(data, times, dur, proj, spoken):
     hookline = tts.display_text(data.get("hook") or "").strip()
     if hookline:  # 稿子写了钩子句：开场第一屏就是这句话（大字），2 秒内抓住人
         raw = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", data["hook"])
-        hl = hook_lines(raw)
-        longest = max(len(re.sub(r"\*\*", "", x)) for x in hl)
-        hook_fs = max(60, min(96, int(800 / max(1, longest))))  # 按最长一行定字号，保证不再自动折行
-        hook_big = "<br />".join(re.sub(r"\*\*(.+?)\*\*", r"<em>\1</em>", E(x)) for x in hl)
+        hl, hook_fs = LY.fit_lines(raw, 10, 820, 96)  # 按最长一行定字号，保证不再自动折行
+        hook_big = LY.mark_html(hl)
     elif hook == "topic":
         hook_big = f"<em>{E(data.get('topic', S['name']))[:6]}</em>"
     elif hook == "date":
@@ -312,7 +265,8 @@ def build(data, times, dur, proj, spoken):
     scenes, bgs, js, kinds = [], [], [], []
     if hookline:  # 开场垫实拍：稿子写了 hook_bg 就用它，否则借用第一个实拍镜头的关键词
         sh = [(it.get("shot") or {}) for it in items]
-        hq = data.get("hook_toon") or data.get("hook_bg") or next((x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))), None)
+        hq = SC.hook_query(data, [x.get("query") or x.get("bg") or (x.get("queries") or [None])[0] for x in sh
+                                  if x.get("type") != "toon" and (x.get("type") == "footage" or x.get("bg"))])
         hb, hj = SC.hook_bg(ctx, hq, 0, hook_end)
         if hb:
             bgs.append(hb); js.extend(hj)
@@ -353,7 +307,7 @@ def build(data, times, dur, proj, spoken):
         for w in sorted(bold[li], key=len, reverse=True):
             if w and E(w) in html_p:
                 html_p, hit = html_p.replace(E(w), f"<em>{E(w)}</em>", 1), True
-        caps.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="5"><span>{html_p}</span></div>')
+        caps.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="5"><span{FM.cap_size(p, 852, 64)}>{html_p}</span></div>')
         js.append(f'tl.fromTo("#cap{k} span", {{y: 16, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.12, ease: "power2.out"}}, {T(s)});')
         if hit:
             js.append(f'tl.fromTo("#cap{k} em", {{scale: 1.35}}, {{scale: 1, duration: 0.3, ease: "back.out(3)"}}, {T(s)});')
@@ -384,7 +338,7 @@ def build(data, times, dur, proj, spoken):
             outro_style = "recap"
     build.outro_style = outro_style
     if outro_style == "recap":
-        recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span>{E(it["title"].replace("|", ""))}</div>' for i, it in enumerate(items))
+        recap = "".join(f'<div class="rc c{i}" id="rc{i}"><span class="rtag">{E(it["tag"])}</span><span style="font-size:{LY.fit([it["title"].replace("|", "")], 690 - 34 * LY.em(it["tag"]), 48)}px">{E(it["title"].replace("|", ""))}</span></div>' for i, it in enumerate(items))
     else:  # 大问题 / 卡通：不列回顾，互动问题放大放到上方，关注按钮放在下方
         recap = ""
         follow_top = 1420
@@ -408,19 +362,19 @@ def build(data, times, dur, proj, spoken):
     <style>
       @font-face {{ font-family: "ZenHei"; src: url("assets/fonts/zh.woff2") format("woff2"); font-weight: 400 900; }}
       * {{ margin: 0; padding: 0; box-sizing: border-box; }}
-      html, body {{ width: 1080px; height: 1920px; overflow: hidden; background: #070a1c; }}
+      html, body {{ width: 1080px; height: 1920px; overflow: hidden; background: #0d0c0b; }}
       #root {{ position: relative; width: 100%; height: 100%; overflow: hidden; font-family: "ZenHei", sans-serif; color: #fff;
               background: {S["base"]}; }}
       #flow {{ position: absolute; inset: -10%; background: linear-gradient(125deg, {S["flow"]});
               background-size: 300% 300%; }}
-      #shade {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,10,40,0.42) 0%, rgba(8,10,40,0.22) 35%, rgba(8,10,40,0.30) 65%, rgba(8,10,40,0.55) 100%); }}
+      #shade {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12,10,8,0.40) 0%, rgba(12,10,8,0.20) 35%, rgba(12,10,8,0.28) 65%, rgba(12,10,8,0.55) 100%); }}
       {css_colors}
-      .glow {{ position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.65; }}
+      .glow {{ position: absolute; border-radius: 50%; filter: blur(130px); opacity: 0.42; }}
       #glowA {{ width: 780px; height: 780px; left: -240px; top: -100px; background: {S["glows"][0]}; }}
       #glowB {{ width: 720px; height: 720px; right: -260px; top: 1200px; background: {S["glows"][1]}; }}
-      #glowC {{ width: 620px; height: 620px; right: -160px; top: 300px; background: {S["glows"][2]}; opacity: 0.5; }}
-      #glowD {{ width: 680px; height: 680px; left: -200px; top: 900px; background: {S["glows"][3]}; opacity: 0.55; }}
-      #grid {{ position: absolute; inset: 0; opacity: 0.09;
+      #glowC {{ width: 620px; height: 620px; right: -160px; top: 300px; background: {S["glows"][2]}; opacity: 0.32; }}
+      #glowD {{ width: 680px; height: 680px; left: -200px; top: 900px; background: {S["glows"][3]}; opacity: 0.36; }}
+      #grid {{ position: absolute; inset: 0; opacity: 0;
               background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
               background-size: 90px 90px; }}
       #deco {{ position: absolute; left: 60px; top: 1650px; font-family: "Inter", sans-serif; font-size: 130px; font-weight: 900; line-height: 0.95;
@@ -438,7 +392,7 @@ def build(data, times, dur, proj, spoken):
                       border-radius: 14px; margin-bottom: 26px; letter-spacing: 2px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); white-space: nowrap; }}
       .ag {{ display: flex; align-items: center; gap: 24px; font-size: 46px; font-weight: 700; padding: 16px 0;
              border-bottom: 2px solid rgba(255,255,255,0.10); white-space: nowrap; }}
-      .ag .num {{ flex: none; width: 62px; height: 62px; border-radius: 16px; background: var(--c); color: #0a0a18;
+      .ag .num {{ flex: none; width: 62px; height: 62px; border-radius: 16px; background: var(--c); color: #16120e;
                   text-align: center; line-height: 62px; font-size: 40px; font-weight: 900; }}
       #hook .big em {{ font-style: normal; color: #ffd84a; -webkit-text-stroke: 3px #ffd84a; }}
       #hook .chips {{ display: none; }}
@@ -448,19 +402,19 @@ def build(data, times, dur, proj, spoken):
       #hook .big.hookline ~ .agenda {{ margin-top: 30px; transform: scale(0.86); transform-origin: left top; }}
       #ask .opts {{ display: flex; gap: 18px; margin-top: 18px; }}
       #ask .opt {{ flex: 1; display: flex; align-items: center; gap: 14px; font-size: 44px; padding: 14px 20px; border-radius: 18px; background: rgba(255,255,255,0.16); }}
-      #ask .opt b {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1a2e; font-size: 38px; flex: none; }}
-      #ask .opt.o1 b {{ background: #5ee0ff; }}
-      #ask.big {{ font-size: 64px; line-height: 1.25; padding: 30px 34px; border-radius: 32px; background: rgba(10,8,20,0.55); }}
+      #ask .opt b {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #ffd84a; color: #1a1714; font-size: 38px; flex: none; }}
+      #ask .opt.o1 b {{ background: #9ad3b8; }}
+      #ask.big {{ font-size: 64px; line-height: 1.25; padding: 30px 34px; border-radius: 32px; background: rgba(14,12,10,0.55); }}
       #ask.big .opt {{ font-size: 52px; padding: 18px 22px; background: rgba(255,255,255,0.2); }}
       #ask .hint {{ font-size: 30px; color: rgba(255,255,255,0.75); margin-top: 12px; font-weight: 600; }}
       #ask {{ position: absolute; left: 80px; right: 180px; font-size: 46px; font-weight: 800; color: #fff; line-height: 1.3;
               background: rgba(0,0,0,0.28); border-radius: 22px; padding: 22px 28px; }}
-      .chip {{ font-size: 32px; padding: 8px 20px; border-radius: 999px; background: var(--c); color: #0a0a18; font-weight: 700; }}
+      .chip {{ font-size: 32px; padding: 8px 20px; border-radius: 999px; background: var(--c); color: #16120e; font-weight: 700; }}
       .scene {{ position: absolute; inset: 0; }}
       .ghost {{ position: absolute; right: 50px; top: 470px; font-size: 420px; font-weight: 900; line-height: 1; color: transparent;
                -webkit-text-stroke: 4px var(--c); opacity: 0.35; font-family: "ZenHei", sans-serif; }}
       .meta {{ position: absolute; left: 80px; top: 620px; display: flex; align-items: center; gap: 28px; }}
-      .tag {{ font-size: 50px; font-weight: 700; padding: 12px 36px; border-radius: 18px; background: var(--c); color: #0a0a18; }}
+      .tag {{ font-size: 50px; font-weight: 700; padding: 12px 36px; border-radius: 18px; background: var(--c); color: #16120e; }}
       .idx {{ font-size: 38px; color: #ffffff; text-shadow: 0 2px 8px rgba(0,0,0,0.35); letter-spacing: 2px; }}
       .title {{ position: absolute; left: 80px; right: 180px; top: 840px; transform-origin: left center; }}
       .tline {{ font-size: 92px; font-weight: 900; line-height: 1.3; white-space: nowrap; -webkit-text-stroke: 2px #fff; }}
@@ -476,8 +430,8 @@ def build(data, times, dur, proj, spoken):
       #outro {{ position: absolute; inset: 0; }}
       #recap {{ position: absolute; left: 80px; right: 180px; top: 580px; display: flex; flex-direction: column; gap: 26px; }}
       .rc {{ font-size: 48px; font-weight: 700; display: flex; align-items: center; gap: 24px; padding: 22px 28px; border-radius: 22px;
-             background: rgba(255,255,255,0.07); border-left: 10px solid var(--c); }}
-      .rtag {{ font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #0a0a18; }}
+             background: rgba(255,255,255,0.07); border-left: 10px solid var(--c); white-space: nowrap; }}
+      .rtag {{ flex: none; font-size: 34px; padding: 6px 18px; border-radius: 12px; background: var(--c); color: #16120e; }}
       #follow {{ position: absolute; left: 80px; right: 180px; top: 1420px; text-align: center; font-size: 50px; font-weight: 900;
                 padding: 22px; border-radius: 999px; background: #ff4646; }}
       #ailabel {{ position: absolute; left: 80px; top: 120px; font-size: 28px; color: rgba(255,255,255,0.92); padding: 6px 18px;
@@ -510,7 +464,7 @@ def build(data, times, dur, proj, spoken):
       <div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="2">
         <div id="recap">{recap}</div>
         {ask_html(data, follow_top, ask_top)}
-        <div id="follow" style="top:{follow_top}px">关注我 · {E(follow_text(S))}</div>
+        <div id="follow" style="top:{follow_top}px;font-size:{LY.fit(["关注我 · " + follow_text(S)], 770, 50)}px">关注我 · {E(follow_text(S))}</div>
       </div>
       {"".join(caps)}
     </div>

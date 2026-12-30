@@ -117,7 +117,7 @@ def follow_text(S, nxt=""):
     if nxt:
         return f"{'下期' if (S.get('schedule') or {}).get('days') in ('odd', 'even') else '明天'}讲：{nxt}"
     sl = S.get("slogan", "")
-    return sl if sl.startswith("每天") else "每天" + sl
+    return sl if re.match(r"每|天天", sl) else "每天" + sl
 
 
 def categories(items):

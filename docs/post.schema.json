@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lc-cn/autoreel/blob/master/docs/post.schema.json",
+  "title": "自影内容清单 post.json（autoreel.post/1）",
+  "description": "clip- 分支根目录的内容清单，说明见 docs/内容包.md",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "kind",
+    "channel",
+    "date",
+    "values",
+    "publish"
+  ],
+  "properties": {
+    "schema": {
+      "const": "autoreel.post/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^clip-\\d{4}-\\d{2}-\\d{2}-[a-z0-9_]+?(-\\d{4})?$"
+    },
+    "kind": {
+      "enum": [
+        "video",
+        "article",
+        "note",
+        "text"
+      ]
+    },
+    "channel": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "slot": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "order_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "values": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shortTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Markdown"
+        },
+        "shortBody": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cover": {
+          "$ref": "#/$defs/pathOrNull"
+        },
+        "covers": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "video": {
+          "$ref": "#/$defs/pathOrNull"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "tags": {
+          "$ref": "#/$defs/strings"
+        },
+        "topics": {
+          "$ref": "#/$defs/strings"
+        },
+        "keywords": {
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "declaration": {
+      "type": "string"
+    },
+    "collection": {
+      "type": "string"
+    },
+    "sources": {
+      "$ref": "#/$defs/strings"
+    },
+    "publish": {
+      "type": "object",
+      "required": [
+        "publisher"
+      ],
+      "properties": {
+        "publisher": {
+          "enum": [
+            "autoreel-ext",
+            "postdeck"
+          ]
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "target"
+            ],
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "账号 id 或平台 id"
+              },
+              "not_before": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "带时区的 ISO 8601 时间"
+              }
+            }
+          }
+        },
+        "plan_source": {
+          "enum": [
+            "channel",
+            "order"
+          ]
+        }
+      }
+    },
+    "format": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "视频期的视频形式（classic / immersive / kinetic / soft 等），其他类型可省略"
+    }
+  },
+  "$defs": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$",
+      "description": "分支里的相对路径"
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pathOrNull": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

@@ -90,6 +90,21 @@ def add(work, channel, date, slot=""):
                 f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
 
+def add_post(doc):
+    """图文类（make_post.py）推送成功后记一行：没有视频的口播、分段，只记标题、卡片标题和话题，供选题查重。"""
+    v = doc.get("values") or {}
+    e = {"date": doc["date"], "channel": doc["channel"]["id"], "kind": doc.get("kind"), "title": v.get("title") or "",
+         "topic": v.get("shortTitle") or "", "hook": "", "items": [], "branch": doc["id"]}
+    if doc.get("slot"):
+        e["slot"] = doc["slot"].replace(":", "")
+    if doc.get("order_id"):
+        e["order_id"] = doc["order_id"]
+    e["items"] = [t for t in (v.get("tags") or []) if t][:6]
+    rows = [r for r in load() if r.get("branch", f"clip-{r.get('date')}-{r.get('channel')}") != e["branch"]]
+    rows.append(e)
+    save(rows)
+
+
 def _lines(path):
     if not os.path.exists(path):
         return []
