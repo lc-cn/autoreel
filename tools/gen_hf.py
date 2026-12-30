@@ -494,6 +494,11 @@ def main():
     global NEXT
     NEXT = tts.display_text(str(data.get("next") or "")).strip().rstrip("。.！!")[:16]
     fmt = FM.pick(data, S)
+    if fmt == "motion":  # 代码动效（试验）：没有能用的 motion.js 就退回柔光卡片，照常出片
+        why = FM.motion_source(data, os.path.dirname(os.path.abspath(src)))[1]
+        if why:
+            print(f"提醒：代码动效用不了（{why}），这一期退回柔光卡片")
+            data["format"] = fmt = "soft"
     if fmt == "quiz":  # 答题挑战：开场念题目和选项，念完留 3 秒给观众想
         data["intro"] = FM.quiz_intro(sys.modules[__name__], data)
     data["intro"] = data.get("intro") or (data["hook"] if data.get("hook") else auto_intro(data))
@@ -533,7 +538,7 @@ def main():
     fxinfo = {}
     try:  # 效果层：字幕风格、关键词标注、数字滚轮、段落转场（见 fx.py）
         import fx
-        fxinfo = fx.apply(proj, S, data, times, fmt)
+        fxinfo = fx.apply(proj, S, data, times, fmt) if fmt != "motion" else {}  # 代码动效自己管画面，不叠随机效果
         if fxinfo:
             print("效果：" + fxinfo["desc"])
     except Exception as e:

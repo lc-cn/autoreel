@@ -55,7 +55,7 @@ def text_for(n_items, seg_index, numbering):
 
 
 # 各视频形式里空着的位置（避开抖音顶部导航栏、右侧按钮栏和底部文案区）
-POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220)}
+POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220), "motion": (60, 290)}
 # 提问卡比关注胶囊大：柔光卡片整条盖住频道名那一行（不压进度条）；答题挑战放在标题和字幕之间，不挡字幕
 ASK_POS = {"classic": (80, 396), "soft": (60, 172), "quiz": (60, 1110)}
 

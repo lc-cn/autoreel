@@ -6,10 +6,12 @@
   kinetic    大字快剪：没有背景图，口播的每个短语变成满屏大字，跟着节奏换色、换动作；适合讲透、冷知识
   soft       柔光卡片：暖灰底 + 淡极光、浅色主卡、无描边白卡片、胶囊按钮，黑白主色，浅彩只区分类别（按《柔光卡片设计包》）
   quiz       答题挑战：开场出题 + 选项，倒数 3 秒，揭晓答案后再讲解；适合成语、冷知识
-             需要在稿子里写 "quiz": {"question": "…", "options": ["…", "…", "…"], "answer": 0}
+  motion     代码动效（试验，默认不启用）：画面由这一期的 motion.js 画出来，跟着口播一步步动；写法见 docs/代码动效.md
+             quiz 需要在稿子里写 "quiz": {"question": "…", "options": ["…", "…", "…"], "answer": 0}
 
 gen_hf.build() 遇到 classic 以外的形式时调用这里的 build(fmt, ...)。
 """
+import json
 import os
 import re
 import shutil
@@ -17,7 +19,7 @@ import shutil
 import layout as LY
 import scenes as SC
 
-FORMATS = ("classic", "immersive", "kinetic", "quiz", "soft")
+FORMATS = ("classic", "immersive", "kinetic", "quiz", "soft", "motion")
 T = lambda x: f"{x:.3f}"
 QUIZ_GAP = 3.0  # 答题挑战：念完题目后留给观众想的秒数（画面倒数 3、2、1）
 
@@ -91,13 +93,20 @@ def _footage(ctx, key, qs, s, e, js):
     return "".join(out)
 
 
-def _ask_block(G, data, S, top):
-    """结尾：互动问题大字 + A/B 选项 + 关注我。"""
+def _ask_block(G, data, S, top, big=False):
+    """结尾：互动问题大字 + A/B 选项 + 关注我。big：字和选项放大，撑满画面中段（代码动效用，背景是空纸）。"""
     ask = G.tts.display_text(data.get("ask") or "").strip()
     opts = G.ask_options(data)
     btns = "".join(f'<div class="opt o{k}"><b>{"AB"[k]}</b>{G.E(x)}</div>' for k, x in enumerate(opts))
     ls, fs = LY.fit_lines(ask, 10, 840, 76, height=230)  # 三行也不能压到下面的选项
     follow = f"关注我 · {G.follow_text(S)}"
+    if big:
+        ls, fs = LY.fit_lines(ask, 7, 840, 128, height=460)
+        osz = LY.fit(opts, 262, 72) if opts else 0
+        return (f'<div class="askq" style="top:{top}px;font-size:{fs}px">{LY.mark_html(ls)}</div>'
+                + (f'<div class="opts" style="top:{top + 500}px;font-size:{osz}px">{btns}</div><div class="hint" style="top:{top + 750}px">评论区打 A 或 B</div>' if opts else
+                   f'<div class="hint" style="top:{top + 500}px">评论区告诉我</div>')
+                + f'<div class="follow" style="top:{top + 850}px;font-size:{LY.fit([follow], 780, 48)}px">{G.E(follow)}</div>')
     return (f'<div class="askq" style="top:{top}px;font-size:{fs}px">{LY.mark_html(ls)}</div>'
             + (f'<div class="opts" style="top:{top + 260}px">{btns}</div><div class="hint" style="top:{top + 400}px">评论区打 A 或 B</div>' if opts else
                f'<div class="hint" style="top:{top + 220}px">评论区告诉我</div>')
@@ -178,7 +187,7 @@ def build(fmt, G, data, times, dur, proj, spoken):
     ctx = SC.Ctx(proj, G.ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
     ctx.cast = data.get("cast") or {}
     ctx.screen(data)
-    fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft}[fmt]
+    fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft, "motion": _motion}[fmt]
     events, kinds = fn(G, S, ctx, data, times, dur, spoken)
     return ctx, events, kinds
 
@@ -641,3 +650,87 @@ def _soft(G, S, ctx, data, times, dur, spoken):
 """
     _page(G, data, S, ctx, dur, times, css, "\n".join(body), js, extra_text="今天说件事评论区打A或B告诉我单位：" + md + S.get("slogan", "") + "0123456789")
     return events, kinds
+
+
+# ───────── 代码动效（试验）─────────
+MOTION_BANNED = {r"Math\.random": "随机数", r"\bDate\b|performance\.now": "当前时间", r"\bset(?:Timeout|Interval)\b|requestAnimationFrame": "定时器",
+                 r"\bfetch\b|XMLHttpRequest|https?://|\bimport\b|\beval\b": "网络或外部代码", r"</script": "script 标签"}
+
+
+def motion_source(data, folder="."):
+    """这一期的动效代码：稿子旁边的 motion.js（或稿子里 "motion" 写的文件名）。返回 (代码, 不能用的原因)。"""
+    f = os.path.join(folder, os.path.basename(str(data.get("motion") or "motion.js")))
+    if not os.path.exists(f):
+        return "", f"没有 {os.path.basename(f)}"
+    src = open(f, encoding="utf-8").read()
+    bad = [why for pat, why in MOTION_BANNED.items() if re.search(pat, src)]
+    return src, ("不能用" + "、".join(bad)) if bad else ""
+
+
+def _motion(G, S, ctx, data, times, dur, spoken):
+    items = data["items"]
+    n, starts, ends, hook_end, out_start = _layout(data, times)
+    src, why = motion_source(data)
+    if why:
+        raise SystemExit(f"代码动效：{why}")
+    E = G.E
+    js, body, events = [], [], []
+    body.append(f'<div id="mpaper" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="0"></div>')
+    body.append(f'<div id="mstage" class="clip" data-start="0" data-duration="{T(out_start)}" data-track-index="1"><div id="mcam"><svg id="mworld" width="1080" height="1920" viewBox="0 0 1080 1920"></svg></div></div>')
+    hook = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", data.get("hook") or data["intro"])
+    hl, fs = LY.fit_lines(hook, 9, 850, 104, height=300, leading=1.25)
+    body.append(f'<div id="hook" class="clip" data-start="0" data-duration="{T(hook_end)}" data-track-index="5" style="font-size:{fs}px">{LY.mark_html(hl)}</div>')
+    js.append('tl.fromTo("#hook", {y: 24}, {y: 0, duration: 0.3, ease: "power3.out"}, 0);')
+    js.append(f'tl.to("#hook", {{opacity: 0, y: -40, duration: 0.2}}, {T(hook_end - 0.2)});')
+    for i, it in enumerate(items):
+        ctx.text(it["tag"], it["title"])
+        title = it["title"].replace("|", "")
+        body.append(f'<div id="lt{i}" class="clip lt" data-start="{T(starts[i])}" data-duration="{T(ends[i] - starts[i])}" data-track-index="4"><span class="ltag">{E(it["tag"])}</span><span class="ltt" style="font-size:{LY.fit([title], 760 - 36 * LY.em(it["tag"]), 46)}px">{E(title)}</span></div>')
+        js.append(f'tl.fromTo("#lt{i}", {{x: -60, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out"}}, {T(starts[i] + 0.1)});')
+        js.append(f'tl.to("#lt{i}", {{opacity: 0, duration: 0.18}}, {T(ends[i] - 0.18)});')
+        events.append((max(0.0, starts[i] - 0.1), "whoosh-short"))
+    popped = set()
+    caps = _pieces(G, spoken, times, S, skip={0, len(times) - 1})
+    for k, (p, s, e, li, kw) in enumerate(caps):
+        h, hit = _em(G, p, kw)
+        body.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="7"><span{cap_size(p, 850, 64)}>{h}</span></div>')
+        js.append(f'tl.fromTo("#cap{k} span", {{y: 14, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.12, ease: "power2.out"}}, {T(s)});')
+        if hit and li not in popped:
+            events.append((s, "pop")); popped.add(li)
+    body.append(f'<div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="8">{_ask_block(G, data, S, 400, big=True)}</div>')
+    js.append(f'tl.fromTo("#outro .askq", {{y: 60, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(out_start + 0.05)});')
+    js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(out_start + 0.5)});')
+    js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(out_start + 0.9)});')
+    n_beat = int((dur - out_start - 1.8) // 1.2) // 2 * 2  # 结尾停得久：选项轻轻呼吸，不停成一张图
+    if n_beat >= 2:
+        js.append(f'tl.fromTo("#outro .opts, #outro .follow", {{y: 0}}, {{y: -12, duration: 0.6, ease: "sine.inOut", yoyo: true, repeat: {n_beat * 2 - 1}, stagger: 0.15, immediateRender: false}}, {T(out_start + 1.5)});')
+    if data.get("ask"):
+        events.append((out_start + 0.3, "chime"))
+    said = [(p, round(a, 3), round(b, 3)) for p, a, b, *_ in _pieces(G, spoken, times, S, skip={len(times) - 1})]
+    info = json.dumps({"pieces": said, "starts": [round(x, 3) for x in starts], "end": round(out_start, 3)}, ensure_ascii=False).replace("</", "<\\/")
+    lib = open(os.path.join(G.HERE, "motion.js"), encoding="utf-8").read()
+    js.append(f"\nwindow.MOTION = {info}; window.__mtl = tl;\n{lib}\n(function () {{\n{src}\n}})();\nM._end();\n")
+    css = f"""
+      html, body, #root {{ background: #F3ECDF; color: #221C18; }}
+      #mpaper {{ position: absolute; inset: 0; background-color: #F3ECDF; background-image: radial-gradient(#dccfb9 2.4px, transparent 3px); background-size: 54px 54px; }}
+      #mstage {{ position: absolute; inset: 0; overflow: hidden; }}
+      #mcam {{ position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }}
+      #mworld {{ position: absolute; left: 0; top: 0; overflow: visible; font-family: "ZenHei", sans-serif; font-weight: 900; }}
+      #ailabel {{ color: #6b5d50; border-color: #a89a88; background: rgba(255,251,243,0.7); }}
+      .srcf {{ color: #6b5d50; background: rgba(255,251,243,0.7); }}
+      #hook {{ position: absolute; left: 60px; right: 170px; top: 230px; font-weight: 900; line-height: 1.25; white-space: nowrap; }}
+      #hook em, .cap em {{ font-style: normal; color: #d93a27; }}
+      .lt {{ position: absolute; left: 60px; top: 196px; display: flex; align-items: center; gap: 20px; white-space: nowrap; }}
+      .ltag {{ font-size: 36px; font-weight: 800; padding: 8px 20px; border-radius: 12px; background: #221C18; color: #FFFBF3; }}
+      .ltt {{ font-weight: 900; -webkit-text-stroke: 0.03em currentColor; }}
+      .cap {{ position: absolute; left: 50px; right: 160px; top: 1440px; text-align: center; }}
+      .cap span {{ display: inline-block; font-size: 64px; font-weight: 900; line-height: 1.25; white-space: nowrap; -webkit-text-stroke: 0.035em currentColor; }}
+      #outro {{ position: absolute; inset: 0; }}
+      #outro .askq {{ text-shadow: none; }}
+      #outro .opt {{ background: #FFFBF3; border: 6px solid #221C18; font-size: inherit; height: 210px; padding: 0 12px; white-space: nowrap; }}
+      #outro .opt b {{ width: 84px; height: 84px; font-size: 54px; }}
+      #outro .hint {{ color: #6b5d50; font-size: 44px; }}
+      #outro .follow {{ color: #fff; background: #e5432f; }}
+"""
+    _page(G, data, S, ctx, dur, times, css, "\n".join(body), js, extra_text=re.sub(r"[\x00-\x7f]", "", src + lib) + "¥…")
+    return events, ["motion"] * n
