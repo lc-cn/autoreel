@@ -73,6 +73,12 @@ def judge(issues):
     return list(dict.fromkeys(must)), list(dict.fromkeys(warn))
 
 
+def motion_errors(hf, proj, env):
+    r = subprocess.run([hf, "validate", "--no-contrast", "--json"], cwd=proj, env=env, capture_output=True, text=True, timeout=120)
+    errs = json.loads(r.stdout[r.stdout.index("{"):]).get("errors") or []
+    return list(dict.fromkeys("motion.js：" + str(e.get("text") or e.get("message") or e)[:300] for e in errs))
+
+
 def check(proj, hf=None):
     page = open(os.path.join(proj, "index.html"), encoding="utf-8").read()
     bad = stray(page)
@@ -83,6 +89,8 @@ def check(proj, hf=None):
         r = subprocess.run([hf, "inspect", "--json", "--max-issues", "400", "--at", ",".join(map(str, ts))],
                            cwd=proj, env=env, capture_output=True, text=True, timeout=180)
         must, warn = judge(json.loads(r.stdout[r.stdout.index("{"):])["issues"])
+        if "window.MOTION" in page:  # 代码动效：浏览器里真跑一遍，报错和画面空档都要改
+            must = motion_errors(hf, proj, env) + must
     except Exception as e:  # noqa: BLE001
         return [], bad + [f"排版检查没跑成（{type(e).__name__}），请仔细看检查帧里的文字有没有出框、重叠"]
     return must, bad + warn
