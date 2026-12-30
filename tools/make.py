@@ -238,6 +238,12 @@ def main():
         m = re.search(r"(\d+) error", r.stdout + r.stderr)
         if not m or int(m[1]) > 0:
             res["problems"].append("渲染前检查有错误：\n" + (r.stdout + r.stderr).strip()[-1500:])
+        import check_layout  # 文字出框、多余符号、互相叠住
+        must, warn = check_layout.check(proj, hf)
+        res["problems"] += ["排版：" + x for x in must]
+        res["warnings"] += ["排版：" + x for x in warn]
+        for x in must + warn:
+            print("   排版：" + x)
         if res["problems"]:
             finish(2)
 

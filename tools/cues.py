@@ -17,6 +17,8 @@ import hashlib
 import html
 import os
 
+import layout as LY
+
 HOLD = 3.0
 ASK_HOLD = 4.0
 
@@ -54,6 +56,8 @@ def text_for(n_items, seg_index, numbering):
 
 # 各视频形式里空着的位置（避开抖音顶部导航栏、右侧按钮栏和底部文案区）
 POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220)}
+# 提问卡比关注胶囊大：柔光卡片整条盖住频道名那一行（不压进度条）；答题挑战放在标题和字幕之间，不挡字幕
+ASK_POS = {"classic": (80, 396), "soft": (60, 172), "quiz": (60, 1110)}
 
 
 def inject(proj, at, text, fmt="classic"):
@@ -64,35 +68,37 @@ def inject(proj, at, text, fmt="classic"):
 
 def inject_ask(proj, at, ask, options=(), fmt="classic"):
     """互动问题小卡片：白底深字（和红色关注胶囊区分开），有二选一时第二行写「评论区打 A（…）或 B（…）」。"""
-    x, _ = POS.get(fmt, POS["classic"])
-    width = max(380, min(760, 1080 - x - 170))  # 右侧留出抖音的点赞、评论按钮栏
+    x, y = ASK_POS.get(fmt) or POS.get(fmt, POS["classic"])
+    width = min(850, 1080 - x - 170) if fmt == "soft" else max(380, min(760, 1080 - x - 170))  # 右侧留出抖音的点赞、评论按钮栏
     opts = list(options)[:2] if len(options or []) >= 2 else []
-    narrow = width < 500  # 柔光卡片的空位窄：字小一号，提示写短
     A, B = '<b style="color:#ff2c55">A</b>', '<b style="color:#ff2c55">B</b>'
     if opts:
-        tip = (f"评论 {A}（{html.escape(opts[0])}）/ {B}（{html.escape(opts[1])}）" if narrow
-               else f"评论区打 {A}（{html.escape(opts[0])}）或 {B}（{html.escape(opts[1])}）")
+        tip = f"评论区打 {A}（{html.escape(opts[0])}）或 {B}（{html.escape(opts[1])}）"
     else:
         tip = "评论区说说你的"
-    fs, ts = (30, 24) if narrow else (34, 28)
-    span = (f'<span style="display:inline-block;max-width:{width}px;font-size:{fs}px;line-height:1.3;font-weight:800;color:#1d1d1f;background:rgba(255,255,255,.96);'
+    fs, ts = (LY.fit(["💬 " + ask], width - 54, 34), 26) if fmt == "soft" else (34, 28)  # 柔光卡片那条空位只有两行高：问题缩成一行
+    size = f"display:block;width:{width}px" if fmt == "soft" else f"display:inline-block;max-width:{width}px"
+    span = (f'<span style="{size};font-size:{fs}px;line-height:1.3;font-weight:800;color:#1d1d1f;background:rgba(255,255,255,.96);'
             f'padding:14px 22px;border-radius:22px;border-left:10px solid #ff2c55;box-shadow:0 6px 18px rgba(0,0,0,.25)">💬 {html.escape(ask)}'
             f'<br><span style="font-size:{ts}px;font-weight:700;color:#555;white-space:nowrap">{tip}</span></span>')
-    _put(proj, "acue", at, ASK_HOLD, span, fmt)
+    _put(proj, "acue", at, ASK_HOLD, span, fmt, (x, y), hide="#top" if fmt == "soft" else "")
 
 
-def _put(proj, cid, at, hold, span, fmt):
+def _put(proj, cid, at, hold, span, fmt, pos=None, hide=""):
     p = os.path.join(proj, "index.html")
     page = open(p, encoding="utf-8").read()
     if f'id="{cid}"' in page:
         return
     T = lambda x: f"{x:.3f}"
-    x, y = POS.get(fmt, POS["classic"])
+    x, y = pos or POS.get(fmt, POS["classic"])
     el = (f'<div id="{cid}" class="clip" data-start="{T(at)}" data-duration="{T(hold)}" data-track-index="9" '
           f'style="position:absolute;left:{x}px;top:{y}px;z-index:50;font-family:ZenHei,sans-serif">{span}</div>\n')
     js = (f'tl.fromTo("#{cid} > span", {{y: -40, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.3, ease: "back.out(2)"}}, {T(at)});'
           f'tl.fromTo("#{cid} > span", {{scale: 1}}, {{scale: 1.08, duration: 0.25, yoyo: true, repeat: 1, ease: "sine.inOut"}}, {T(at + 0.6)});'
           f'tl.to("#{cid} > span", {{y: -30, opacity: 0, duration: 0.25}}, {T(at + hold - 0.3)});\n      ')
+    if hide:  # 卡片盖住的那一行先隐去，收起后再出现
+        js += (f'tl.to("{hide}", {{opacity: 0, duration: 0.15}}, {T(at)});'
+               f'tl.to("{hide}", {{opacity: 1, duration: 0.2}}, {T(at + hold - 0.2)});\n      ')
     anchor = '<div id="ailabel"'
     if anchor not in page:
         anchor = "    </div>\n    <script>"
