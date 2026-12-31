@@ -49,12 +49,19 @@ def slots(data, fmt):
 def sheet(cands, path):
     from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+    errs = []
+
     def thumb(c):
-        try:
-            im = Image.open(io.BytesIO(footage._get(c["thumb"], timeout=20))).convert("RGB")
-            return ImageOps.fit(im, (CW, CH), Image.LANCZOS)
-        except Exception:  # noqa: BLE001
-            return None
+        err = None
+        for wait in (0, 1, 3):  # 素材站偶尔限流：等一下再试
+            time.sleep(wait)
+            try:
+                im = Image.open(io.BytesIO(footage._get(c["thumb"], timeout=20))).convert("RGB")
+                return ImageOps.fit(im, (CW, CH), Image.LANCZOS)
+            except Exception as e:  # noqa: BLE001
+                err = e
+        errs.append(f"{type(err).__name__}: {err}")
+        return None
 
     with ThreadPoolExecutor(6) as ex:
         ims = list(ex.map(thumb, cands))
@@ -72,7 +79,7 @@ def sheet(cands, path):
         d.text((x + 8, y + 2), str(n + 1), font=big, fill=(255, 216, 74))
         d.text((x + 66, y + 6), f"{cands[n]['dur']} 秒", font=small, fill="white", stroke_width=2, stroke_fill="black")
     W.save(path, quality=88)
-    return sum(1 for im in ims if im)
+    return errs
 
 
 def make(data, fmt, out_dir):
@@ -94,7 +101,9 @@ def make(data, fmt, out_dir):
     for q in qs:
         if found[q]:
             files[q] = os.path.join(out_dir, hashlib.md5(q.encode()).hexdigest()[:8] + ".jpg")
-            sheet(found[q], files[q])
+            errs = sheet(found[q], files[q])
+            if errs:
+                print(f"⚠ 「{q}」有 {len(errs)}/{len(found[q])} 张图没取到（{errs[0][:160]}）。再跑一次本命令；还不行就用 curl 下载 候选.json 里的 thumb 看图，编号就是列表顺序，别因此整段改成文字画面")
     print("逐张看候选图，对照口播挑编号（画面里看得见的东西要和口播说的是一回事；都不合适就写 none）：")
     for sid, q, say in want:
         print(f"\n{sid}「{q}」 {files.get(q) or '没搜到，写 none 或换搜索词'}\n   口播：{say[:80]}")
