@@ -30,6 +30,23 @@ def pick(data, S):
 
 
 # ───────── 公共部分 ─────────
+SHOWS = {"classic": None, "immersive": {"chart"}, "soft": {"chart", "timeline"}, "kinetic": set(), "quiz": set(), "motion": None}  # 各形式画得出来的信息镜头（None = 都行）
+SHOT_CN = {"chart": "图表", "map": "地图", "timeline": "时间线", "quote": "金句", "asset": "你的素材"}
+
+
+def not_shown(data, fmt):
+    """稿子里写了、但这个形式画不出来的镜头：[提醒文字]。配音前就说，免得渲完才发现画面是空的。"""
+    ok = SHOWS.get(fmt)
+    if ok is None:
+        return []
+    out = []
+    for i, it in enumerate(data.get("items") or []):
+        t = (it.get("shot") or {}).get("type")
+        if t in SHOT_CN and t not in ok:
+            out.append(f"第 {i + 1} 段写的是{SHOT_CN[t]}（{t}），这个形式（{fmt}）不显示" + ("，画面会用实拍" if _queries(it) and fmt != "kinetic" else "，画面会只剩文字") + "；想显示就换镜头类型")
+    return out
+
+
 def _pieces(G, spoken, times, S, skip=()):
     """把逐句时间切成字幕短语：[(文字, 开始, 结束, 行号, 这一行的关键词)]。skip 里的行号不出字幕。"""
     sents = (G.tts.synth.last or {}).get("sents") or []
@@ -204,17 +221,27 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
     for i, it in enumerate(items):
         ctx.text(it["tag"], it["title"])
         f = _footage(ctx, str(i), _queries(it), starts[i], ends[i], js)
-        kinds.append(("toon" if (it.get("shot") or {}).get("type") == "toon" else "footage") if f else "title")
+        sh = it.get("shot") or {}
+        chart = _soft_chart(sh, _cat(it["tag"])) if sh.get("type") == "chart" else ""
+        kinds.append("chart" if chart else ("toon" if sh.get("type") == "toon" else "footage") if f else "title")
         body.append(f)
+        if chart:  # 图表放在白卡里，垫在实拍上；没有实拍就垫频道底色
+            ctx.text("".join(str(d.get("label", "")) + str(d.get("value", "")) for d in sh["data"] if isinstance(d, dict)), str(sh.get("unit", "")), "单位：.")
+            cs = starts[i] + 0.35
+            body.append(f'<div id="ch{i}" class="clip icard" data-start="{T(cs)}" data-duration="{T(ends[i] - cs)}" data-track-index="5">{chart}</div>')
+            js.append(f'tl.fromTo("#ch{i}", {{y: 70, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(cs)});')
+            js.append(f'tl.fromTo("#ch{i} .sbar", {{scaleY: 0, transformOrigin: "50% 100%"}}, {{scaleY: 1, transformOrigin: "50% 100%", duration: 0.6, ease: "power3.out", stagger: 0.35}}, {T(cs + 0.3)});')
+            js.append(f'tl.fromTo("#ch{i} .sval", {{opacity: 0}}, {{opacity: 1, duration: 0.25, stagger: 0.35}}, {T(cs + 0.7)});')
+            js.append(f'tl.fromTo("#ch{i}", {{scale: 1}}, {{scale: 1.05, duration: {T(max(0.2, ends[i] - cs - 0.5))}, ease: "none", immediateRender: false}}, {T(cs + 0.4)});')
         # 段落小标题：左上角一闪而过，告诉观众现在讲什么，不挡画面
         title, tfs = G.E(it["title"].replace("|", "")), ""
-        if not f:
+        if not (f or chart):
             tls = LY.split_title(it["title"])
             title, tfs = LY.mark_html(tls), f' style="font-size:{LY.fit(tls, 850, 96)}px"'
-        big = "" if f else " big"  # 没有实拍时，标题放大居中，当作标题卡
-        body.append(f'<div id="lt{i}" class="clip lt{big}" data-start="{T(starts[i])}" data-duration="{T(min(ends[i] - starts[i], 3.2 if f else ends[i] - starts[i]))}" data-track-index="4"><span class="ltag">{G.E(it["tag"])}</span><span class="ltt"{tfs}>{title}</span></div>')
+        big = "" if f or chart else " big"  # 没有实拍时，标题放大居中，当作标题卡
+        body.append(f'<div id="lt{i}" class="clip lt{big}" data-start="{T(starts[i])}" data-duration="{T(min(ends[i] - starts[i], 3.2 if f and not chart else ends[i] - starts[i]))}" data-track-index="4"><span class="ltag">{G.E(it["tag"])}</span><span class="ltt"{tfs}>{title}</span></div>')
         js.append(f'tl.fromTo("#lt{i}", {{x: -60, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out"}}, {T(starts[i] + 0.1)});')
-        if f:
+        if f and not chart:
             js.append(f'tl.to("#lt{i}", {{opacity: 0, duration: 0.3}}, {T(starts[i] + 2.8)});')
         # 段与段之间白闪一下，像剪辑点
         body.append(f'<div id="fl{i}" class="clip flash" data-start="{T(starts[i])}" data-duration="0.2" data-track-index="8"></div>')
@@ -257,6 +284,11 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
       .ltt {{ font-size: 40px; font-weight: 800; text-shadow: 0 3px 12px rgba(0,0,0,0.7); white-space: nowrap; }}
       .lt.big {{ top: 640px; flex-direction: column; align-items: flex-start; gap: 30px; }}
       .lt.big .ltt {{ font-size: 96px; font-weight: 900; }}
+      .icard {{ position: absolute; z-index: 2; left: 70px; right: 170px; top: 440px; padding: 44px 44px 36px; border-radius: 40px; background: rgba(255,255,255,0.95); box-shadow: 0 20px 60px rgba(0,0,0,0.35); }}
+      .icard .schart {{ width: 100%; height: auto; display: block; }}
+      .icard .sval {{ font-size: 52px; font-weight: 800; fill: {SOFT["ink"]}; }}
+      .icard .slbl {{ font-size: 36px; font-weight: 600; fill: {SOFT["muted"]}; }}
+      .icard .sunit {{ font-size: 30px; color: {SOFT["muted"]}; margin-top: 4px; }}
       .flash {{ position: absolute; inset: 0; background: #fff; }}
       .cap {{ position: absolute; left: 40px; right: 150px; top: 1180px; text-align: center; }}
       .cap span {{ display: inline-block; font-size: 76px; font-weight: 900; line-height: 1.25; color: #fff;
@@ -476,7 +508,7 @@ def _soft_chart(shot, cat):
     vmax = max(d["value"] for d in data) or 1
     k = len(data)
     bw = min(120, (W - 40) / k * 0.6)
-    fmtv = lambda v: (f"{v:.1f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
+    fmtv = lambda v: (f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
     parts = [f'<line x1="0" y1="{bot}" x2="{W}" y2="{bot}" stroke="{SOFT["track"]}" stroke-width="3"/>']
     for j, d in enumerate(data):
         cx = 20 + (j + 0.5) * (W - 40) / k
@@ -566,7 +598,7 @@ def _soft_points(it, segs, s0, e0, key):
         txt = str(x.get("text") or "").replace("**", "").strip()
         k = flat.find(bare(str(x.get("at") or txt)), pos)
         if not txt or not bare(str(x.get("at") or txt)) or k < 0:
-            print(f"⚠ 要点「{txt}」在这一段口播里找不到（要按先后写口播里的原话），跳过")
+            print(f"提醒：要点「{txt}」在这一段口播里找不到（要按先后写口播里的原话），跳过")
             continue
         pts.append((txt, at[k])); pos = k + 1
     cand = []
@@ -689,7 +721,7 @@ def _soft(G, S, ctx, data, times, dur, spoken):
         js.append(f'tl.fromTo("#sc{i} .shead, #sc{i} .stitle", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}", stagger: 0.08}}, {T(s0 + 0.05)});')
         if kind == "chart":
             js.append(f'tl.fromTo("#sc{i} .ccard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0 + 0.2)});')
-            js.append(f'tl.fromTo("#sc{i} .sbar", {{scaleY: 0}}, {{scaleY: 1, duration: 0.5, ease: "power3.out", stagger: 0.1}}, {T(s0 + 0.4)});')
+            js.append(f'tl.fromTo("#sc{i} .sbar", {{scaleY: 0, transformOrigin: "50% 100%"}}, {{scaleY: 1, transformOrigin: "50% 100%", duration: 0.5, ease: "power3.out", stagger: 0.1}}, {T(s0 + 0.4)});')
         elif kind == "timeline":
             js.append(f'tl.fromTo("#sc{i} .tcard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0 + 0.2)});')
             js.extend(tl_js)
