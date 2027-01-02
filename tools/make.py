@@ -217,6 +217,10 @@ def main():
         finish(2)
     if not str(data.get("ask", "")).strip():
         res["warnings"].append("没有 ask（互动问题）：结尾只请关注，评论会少")
+    import formats as FM  # 这个形式画不出来的镜头，配音前先说
+    for x in FM.not_shown(data, FM.pick(data, S)):
+        print("⚠ " + x, flush=True)
+        res["warnings"].append(x)
     try:
         # 1. 配音 + 画面工程 + 文案 + 发布信息
         proj = os.path.join(W, "proj")
