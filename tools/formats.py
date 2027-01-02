@@ -699,11 +699,17 @@ def _motion(G, S, ctx, data, times, dur, spoken):
             events.append((s, "pop")); popped.add(li)
     body.append(f'<div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="8">{_ask_block(G, data, S, 400, big=True)}</div>')
     js.append(f'tl.fromTo("#outro .askq", {{y: 60, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(out_start + 0.05)});')
-    js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(out_start + 0.5)});')
-    js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(out_start + 0.9)});')
-    n_beat = int((dur - out_start - 1.8) // 1.2) // 2 * 2  # 结尾停得久：选项轻轻呼吸，不停成一张图
+    # 选项等问题念完再弹，关注等念到「关注我」再弹：结尾页一直有新东西出来
+    tail = [(p, a, b) for p, a, b, li, _ in _pieces(G, spoken, times, S, skip=set(range(len(times) - 1)))]
+    t_fol = next((a for p, a, _ in tail if "关注" in p), out_start + 0.9)
+    t_opt = min(max([b for p, _, b in tail if "关注" not in p and b <= t_fol + 0.05] or [out_start + 0.5]) - 0.5, out_start + 2.2)
+    t_opt, t_fol = max(t_opt, out_start + 0.5), max(t_fol, t_opt + 0.5)
+    js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(t_opt)});')
+    js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(t_fol)});')
+    js.append(f'tl.fromTo("#outro .hint", {{opacity: 0}}, {{opacity: 1, duration: 0.25}}, {T(t_opt + 0.3)});')
+    n_beat = int((dur - t_fol - 0.9) // 1.2) // 2 * 2  # 结尾停得久：选项轻轻呼吸，不停成一张图
     if n_beat >= 2:
-        js.append(f'tl.fromTo("#outro .opts, #outro .follow", {{y: 0}}, {{y: -12, duration: 0.6, ease: "sine.inOut", yoyo: true, repeat: {n_beat * 2 - 1}, stagger: 0.15, immediateRender: false}}, {T(out_start + 1.5)});')
+        js.append(f'tl.fromTo("#outro .opts, #outro .follow", {{y: 0}}, {{y: -12, duration: 0.6, ease: "sine.inOut", yoyo: true, repeat: {n_beat * 2 - 1}, stagger: 0.15, immediateRender: false}}, {T(t_fol + 0.6)});')
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     said = [(p, round(a, 3), round(b, 3)) for p, a, b, *_ in _pieces(G, spoken, times, S, skip={len(times) - 1})]
