@@ -127,14 +127,17 @@
   }
 
   // ── 剖面图组件（讲原理用）：方法见 docs/代码动效.md「讲原理：剖面图」
-  const MAT = "#CDC6BA", GRAIN = "#A79E90", DEPTH = [0.8, 1.05, 0.72, 1, 0.85, 1.08];
+  const MAT = "#CDC6BA", GRAIN = "#A79E90", DEPTH = [0.85, 1.08, 0.78, 1.02, 0.88, 1.1];
+  // 六个小坑：口小肚大，东西流进去变硬就拔不出来。坑口中心在 x = 50 + 158i
+  const PITS = DEPTH.map((k, i) => `h${i ? 94 : 78} c6 ${20 * k} -30 ${34 * k} -30 ${74 * k} c0 ${32 * k} 26 ${50 * k} 62 ${50 * k} s62 ${-18 * k} 62 ${-50 * k} c0 ${-40 * k} -36 ${-54 * k} -30 ${-74 * k}`).join(" ");
   Object.assign(Scene.prototype, {
     /** 一块材料的剖面，横贯画面，y 是表面。pits: true 时表面有小坑 */
     slab(y, h = 330, { color = MAT, grain = GRAIN, pits = false } = {}) {
-      const pit = k => `h62 c8 ${40 * k} -34 ${120 * k} 48 ${120 * k} s40 ${-80 * k} 48 ${-120 * k}`;
-      return this.put(0, y, `<path d="M-60 0 ${pits ? DEPTH.map(pit).join(" ") + " h62 " : ""}H1240 V${h} H-60Z" fill="${color}" ${INK}/>` +
+      return this.put(0, y, `<path d="M-60 0 ${pits ? PITS : ""} H1240 V${h} H-60Z" fill="${color}" ${INK}/>` +
         [60, 300, 540, 780].map((x, i) => `<path d="M${x} ${h - 60 - (i % 2) * 30} l60 -50 M${x + 60} ${h - 50 - (i % 2) * 30} l34 -28" stroke="${grain}" stroke-width="8" stroke-linecap="round" fill="none"/>`).join(""));
     },
+    /** 沿着小坑贴一层薄的（底漆、油膜），y 和 slab 一样 */
+    film(y, { color = C.yellow, w = 22 } = {}) { return this.put(0, y, [[C.ink, w + 14], [color, w]].map(([c, z]) => `<path d="M-60 0 ${PITS} H1240" fill="none" stroke="${c}" stroke-width="${z}" stroke-linejoin="round"/>`).join("")); },
     /** 盖在 slab 上的一层（涂层、水、冰、油）：先写 layer 再写 slab，slab 的小坑会被它填满。depth 是往下灌多深 */
     layer(y, h = 110, { color = C.green, depth = 140, shine = "#FFFFFF66" } = {}) {
       return this.put(0, y, `<path d="M-60 ${-h} H1240 V${depth} H-60Z" fill="${color}" ${INK}/><path d="M20 ${-h + 30} H170 M210 ${-h + 30} H250" stroke="${shine}" stroke-width="10" stroke-linecap="round" fill="none"/>`);

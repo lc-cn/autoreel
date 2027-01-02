@@ -12,8 +12,6 @@
     decide_ask(channel, date, slot)  # 这一期提前亮出互动问题吗
     ask_slot(times, follow)      # 互动问题卡片放在哪（避开关注提示和结尾）
     inject_ask(proj, at, ask, options, fmt)
-
-稿子写了 ask_at（口播里的一句短语）时，卡片等念到那句再出：问题里的东西观众要先见过（如先讲到金属铲，再问用哪种铲子）。
 """
 import hashlib
 import html
@@ -35,15 +33,12 @@ def decide_ask(channel, date, slot=""):
     return int(hashlib.md5(f"ask|{channel}|{date}|{slot}".encode()).hexdigest()[:8], 16) % 2 == 0
 
 
-def ask_slot(times, follow, said=None):
+def ask_slot(times, follow):
     """times：配音分段 [(开始, 结束)]，第 0 段是开场钩子、最后一段是结尾。返回卡片出现的秒数，放不下返回 None。
-    默认在第 1 段开始后 2 秒（多数观众还在）；和中段关注提示（第 2 段开头起 3 秒）撞上时挪到它后面。
-    said：稿子里 ask_at 那句话念到的时间。"""
+    默认在第 1 段开始后 2 秒（多数观众还在）；和中段关注提示（第 2 段开头起 3 秒）撞上时挪到它后面。"""
     if len(times) < 3:
         return None
     end = times[-1][0] - 0.3  # 结尾页本来就有问题，不重复
-    if said is not None:  # 稿子写了 ask_at：念到那一句再出，问题里的东西观众已经见过
-        return said if said + ASK_HOLD <= end else None
     at = times[1][0] + 2.0
     if follow and len(times) >= 4:
         f0 = max(1.0, times[2][0] - 0.2)
