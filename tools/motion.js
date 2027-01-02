@@ -64,13 +64,13 @@
     }
     move(t, x, y = 0, d = 0.7, ease = "power2.inOut") { t = this._t(t); act(t, d); tl.to(sel(this.id, "m"), { x, y, duration: d, ease }, t); this._wheels(t, d, x * 0.9, true); return this; }
     zoom(t, k, d = 0.35) { act(this._t(t), d); tl.to(sel(this.id, "m"), { scale: k, transformOrigin: "50% 50%", duration: d, ease: "back.out(1.6)" }, this._t(t)); return this; }
-    /** 从左到右露出来；gone: true 是从左到右擦掉。配 spray(…, { sweep: true }) 用：颗粒打到哪里，哪里变样 */
+    /** 从左到右露出来；gone: true 是从左到右擦掉。从 gun() 返回的时刻开始、用同样的秒数，就是枪走到哪里，哪里变样 */
     wipe(t, d = 1.5, { gone = false } = {}) {
       t = this._t(t); act(t, d);
       const g = document.getElementById(this.id), id = `${this.id}_w`, B = 2600;
       g.insertAdjacentHTML("beforeend", `<clipPath id="${id}"><rect x="${-B / 2}" y="${-B}" width="${B}" height="${2 * B}"/></clipPath>`);
       g.querySelector(".me").setAttribute("clip-path", `url(#${id})`);
-      tl.fromTo(`#${id} rect`, { attr: gone ? { x: -60 } : { x: -60 - B } }, { attr: gone ? { x: 1020 } : { x: 1020 - B }, duration: d, ease: "none" }, t);
+      tl.fromTo(`#${id} rect`, { attr: gone ? { x: -60 } : { x: -60 - B } }, { attr: gone ? { x: 1140 } : { x: 1140 - B }, duration: d * 1.11, ease: "none" }, t);
       if (!this.shown) this.in(t, "fade", 0.01);
       return this;
     }
@@ -141,8 +141,22 @@
     },
     /** 放大镜头：在整件东西的 (x,y) 圈一下，虚线拉到下面的剖面（y2 是剖面表面）。说明「下面是这里放大后的样子」 */
     lens(t, x, y, y2, { r = 40, color = C.red } = {}) {
-      t = this.when(t); this.put(x, y, `<circle r="${r}" fill="none" stroke="${color}" stroke-width="10"/>`).in(t, "pop");
-      this.line(x - r * 0.75, y + r * 0.7, 70, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade"); this.line(x + r * 0.75, y + r * 0.7, 890, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade"); return this;
+      t = this.when(t); const a = [this.put(x, y, `<circle r="${r}" fill="none" stroke="${color}" stroke-width="10"/>`).in(t, "pop"),
+        this.line(x - r * 0.75, y + r * 0.7, 70, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade"), this.line(x + r * 0.75, y + r * 0.7, 890, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade")];
+      return { out: (...v) => a.forEach(g => g.out(...v)) };
+    },
+    /** 一把朝下的喷枪，从左走到右，边走边喷；喷出来的东西直直落到剖面表面 y2。返回「第一颗落地」的时刻，给 wipe 用 */
+    gun(t, y2, { d = 1.8, kind = "drop", color = C.green, label = "", body = C.yellow, n = Math.round(d * 11) } = {}) {
+      t = this.when(t); const x0 = 60, run = 820, y = y2 - 300, fall = 0.24;
+      for (let i = 0; i < n; i++) {
+        const a = t + i * d / n, x = x0 + run * i / n, dx = ((i * 37) % 5 - 2) * 16, r = kind === "grain" ? 12 : 9 + (i % 3) * 3;
+        const g = this.put(x, y + 10, `<circle r="${r}" fill="${color}" stroke="${C.ink}" stroke-width="5"/>`);
+        g.in(a, "fade", 0.02); g.move(a, dx, y2 - y - 20, fall, "none");
+        if (kind === "grain") { g.move(a + fall, dx * 2.2, y2 - y - 120 - (i % 4) * 20, 0.2, "power2.out"); g.out(a + fall + 0.15, "fade", 0.1); } else g.out(a + fall, "fade", 0.02);
+      }
+      const b = this.put(x0, y, `<path d="M-22 0 L-34 -56 H34 L22 0Z" fill="${C.ink}"/><rect x="-96" y="-200" width="192" height="146" rx="26" fill="${body}" ${INK}/><path d="M0 -200 Q0 -250 60 -250" fill="none" ${INK}/><text y="-106" text-anchor="middle" font-size="62" fill="${C.card}" stroke="${C.card}" stroke-width="2">${esc(label)}</text>`);
+      b.in(t - 0.35, "fade", 0.2); b.move(t, run, 0, d, "none"); b.out(t + d + 0.1, "fade", 0.2);
+      return t + fall;
     },
     /** 一串小颗粒（水滴 drop、砂粒 grain）从 (x,y) 飞到剖面表面 y2，铺满整个宽度。t 写短语；sweep: true 从左到右依次落，d 是总时长 */
     spray(t, x, y, y2, { n = 12, kind = "drop", color = C.green, bounce = false, sweep = false, d = n * 0.1 } = {}) {

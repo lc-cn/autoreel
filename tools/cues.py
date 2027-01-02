@@ -12,6 +12,8 @@
     decide_ask(channel, date, slot)  # 这一期提前亮出互动问题吗
     ask_slot(times, follow)      # 互动问题卡片放在哪（避开关注提示和结尾）
     inject_ask(proj, at, ask, options, fmt)
+
+稿子写了 ask_at（口播里的一句短语）时，卡片等念到那句再出：问题里的东西观众要先见过（如先讲到金属铲，再问用哪种铲子）。
 """
 import hashlib
 import html
@@ -33,12 +35,15 @@ def decide_ask(channel, date, slot=""):
     return int(hashlib.md5(f"ask|{channel}|{date}|{slot}".encode()).hexdigest()[:8], 16) % 2 == 0
 
 
-def ask_slot(times, follow):
+def ask_slot(times, follow, said=None):
     """times：配音分段 [(开始, 结束)]，第 0 段是开场钩子、最后一段是结尾。返回卡片出现的秒数，放不下返回 None。
-    默认在第 1 段开始后 2 秒（多数观众还在）；和中段关注提示（第 2 段开头起 3 秒）撞上时挪到它后面。"""
+    默认在第 1 段开始后 2 秒（多数观众还在）；和中段关注提示（第 2 段开头起 3 秒）撞上时挪到它后面。
+    said：稿子里 ask_at 那句话念到的时间。"""
     if len(times) < 3:
         return None
     end = times[-1][0] - 0.3  # 结尾页本来就有问题，不重复
+    if said is not None:  # 稿子写了 ask_at：念到那一句再出，问题里的东西观众已经见过
+        return said if said + ASK_HOLD <= end else None
     at = times[1][0] + 2.0
     if follow and len(times) >= 4:
         f0 = max(1.0, times[2][0] - 0.2)
@@ -58,7 +63,7 @@ def text_for(n_items, seg_index, numbering):
 POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220), "motion": (290, 100)}
 # 提问卡比关注胶囊大：柔光卡片整条盖住频道名那一行（不压进度条）；答题挑战放在标题和字幕之间，不挡字幕
 ASK_POS = {"classic": (80, 396), "soft": (60, 172), "quiz": (60, 1110), "motion": (60, 172)}
-# 代码动效：图形从 y 320 画起，所以提示不进画面区。关注胶囊放在 AI 标识右边；提问卡盖住段落标题那一行（标题先隐去）
+# 代码动效：图形从 y 320 画起，所以提示不进画面区。关注胶囊放在 AI 标识右边；提问卡也放那一行；那一行有来源标注时才盖住段落标题（标题先隐去）
 MOTION_TITLE = ".ltag, .ltt"
 
 
@@ -81,6 +86,14 @@ def inject_ask(proj, at, ask, options=(), fmt="classic"):
     else:
         tip = "评论区说说你的"
     fs, ts = (LY.fit(["💬 " + ask], width - 54, 34), 26) if fmt == "soft" else (34, 28)  # 柔光卡片那条空位只有两行高：问题缩成一行
+    if fmt == "motion" and 'class="clip srcf' not in open(os.path.join(proj, "index.html"), encoding="utf-8").read():
+        # AI 标识右边那一行空着：做成扁扁的两行放进去，标题照常露着
+        w = 1080 - 290 - 170
+        tip2 = f"{A} {html.escape(opts[0])}　{B} {html.escape(opts[1])}　打在评论区" if opts else tip
+        span = (f'<span style="display:inline-block;max-width:{w}px;font-size:{LY.fit(["💬 " + ask], w - 50, 32)}px;line-height:1.25;font-weight:800;color:#1d1d1f;background:#fff;'
+                f'padding:8px 20px;border-radius:18px;border-left:8px solid #ff2c55;box-shadow:0 4px 12px rgba(0,0,0,.2);white-space:nowrap">💬 {html.escape(ask)}'
+                f'<br><span style="font-size:26px;font-weight:700;color:#555">{tip2}</span></span>')
+        return _put(proj, "acue", at, ASK_HOLD, span, fmt, (290, 72))
     size = f"display:block;width:{width}px" if fmt == "soft" else f"display:inline-block;max-width:{width}px"
     span = (f'<span style="{size};font-size:{fs}px;line-height:1.3;font-weight:800;color:#1d1d1f;background:rgba(255,255,255,.96);'
             f'padding:14px 22px;border-radius:22px;border-left:10px solid #ff2c55;box-shadow:0 6px 18px rgba(0,0,0,.25)">💬 {html.escape(ask)}'

@@ -61,6 +61,19 @@ NEXT = ""  # 下期预告（稿子的 next）：有就把结尾的「关注我�
 CUE_CHARS = "＋关注后面还有段每天一期不错过明天讲：·下"
 
 
+def said_at(phrase, lines, times):
+    """口播念到这个短语是第几秒（按逐句时间、句内按字数估）；没写或找不到返回 None。"""
+    q = re.sub(r"[\W_]", "", tts.display_text(phrase or ""))
+    sents = (getattr(tts.synth, "last", None) or {}).get("sents") or [(li, tts.display_text(lines[li]["text"]), a, b) for li, (a, b) in enumerate(times)]
+    for _, t, a, b in sents:
+        t = re.sub(r"[\W_]", "", tts.display_text(t))
+        if q and q in t:
+            return a + (b - a) * t.index(q) / len(t)
+    if q:
+        print(f"提醒：口播里没有 ask_at「{phrase}」，互动卡按默认位置")
+    return None
+
+
 def follow_text(S):
     """结尾「关注我 · 每天…」；有下期预告时换成「明天讲：…」。"""
     if NEXT:  # 隔天发的频道（schedule.days）下一期不是明天，说「下期讲」
@@ -553,7 +566,7 @@ def main():
         print(f"中段关注提示：{at:.1f} 秒")
     if data.get("ask_cue") and data.get("ask"):  # 互动问题提前亮出（对照实验，见 cues.py）
         import cues
-        at = cues.ask_slot(times, bool(data.get("follow_cue")) and len(data["items"]) >= 2)
+        at = cues.ask_slot(times, bool(data.get("follow_cue")) and len(data["items"]) >= 2, said_at(data.get("ask_at"), lines, times))
         if at is not None:
             cues.inject_ask(proj, at, tts.display_text(data["ask"]).strip(), ask_options(data), FM.pick(data, S))
             print(f"互动问题提前亮出：{at:.1f} 秒")
