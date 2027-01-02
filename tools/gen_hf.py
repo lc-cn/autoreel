@@ -341,6 +341,7 @@ def build(data, times, dur, proj, spoken):
     js.append(f'''
       tl.fromTo("#outro .rc", {{x: -80, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out", stagger: 0.08}}, {T(out_start)});
       tl.fromTo("#follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.2)"}}, {T(out_start + 0.5)});''')
+    FM.outro_beat(js, ask_options(data) if data.get("ask") else [], "#ask .opt:nth-child(%d)", "#follow", out_start, dur)
 
     progress = "".join(f'<div class="pgs c{i}"><div class="pgf" id="pg{i}"></div></div>' for i in range(n))
     all_text = data["date"] + tts.display_text(data["intro"]) + tts.display_text(data["outro"]) + "💬评论区打A或B" + "".join(ask_options(data)) + "".join(it["tag"] + it["title"] + tts.display_text(it["say"]) for it in items) + CUE_CHARS + "内容由AI生成·示意画面热点快报今日大热点关注我每天一分钟看懂天下事信息来源公开报道本期涉及条一二三四五六七八九十月日这" + "".join(S[k] for k in ("name", "slogan", "label", "src")) + data.get("topic", "") + "".join(ctx.chars) + "单位：" + "".join(SC.item_source(it) for it in items)
