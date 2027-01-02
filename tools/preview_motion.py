@@ -58,6 +58,8 @@ def main():
     os.chdir(out)
     sys.argv = ["gen_hf.py", "script.json", "proj"]
     gen_hf.main()
+    html = open("proj/index.html", encoding="utf-8").read()
+    open("proj/index.html", "w", encoding="utf-8").write(html.replace("<head>", "<head><script>window.__mpreview = true;</script>", 1))  # 预览时间是估的，文字停留查得更严
     import check_layout
     must, warn = check_layout.check("proj")
     print("\n检查：" + ("没有问题" if not must + warn else ""))

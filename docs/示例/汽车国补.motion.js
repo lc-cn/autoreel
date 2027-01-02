@@ -7,7 +7,7 @@ M.scene(0, s => {
   const a = s.tag(265, 830, "国补", { size: 84 }), b = s.tag(695, 830, "国补", { color: C.green, size: 84 });
   a.in(0.5, "drop"); b.in(0.6, "drop");
   a.out("一分钱国补", "up"); fuel.dim("一分钱国补", 0.35); fuel.shake("一分钱国补");
-  const no = s.text(265, 850, "没了", { size: 150, color: C.red }); no.in("都没了", "stamp");
+  const no = s.text(265, 850, "没了", { size: 150, color: C.red }); no.in(s.when("都没了") - 0.25, "stamp");
   ev.hop("都没了"); b.hop("都没了");
 });
 // 1：通知，名单逐行出现，燃油车被划掉

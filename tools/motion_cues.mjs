@@ -7,7 +7,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const { info, src } = JSON.parse(fs.readFileSync(0, "utf8"));
-const el = { setAttribute() {}, appendChild() {}, insertAdjacentHTML() {}, querySelectorAll: () => [], querySelector: () => el, getTotalLength: () => 1 };
+const base = { setAttribute() {}, appendChild() {}, insertAdjacentHTML() {}, querySelectorAll: () => [], getTotalLength: () => 1, getBBox: () => ({ x: 0, y: 0, width: 0, height: 0 }) };
+const el = new Proxy(base, { get: (o, k) => k in o ? o[k] : () => el }); // motion.js 以后用到别的 DOM 方法也不会断
 const tl = new Proxy({}, { get: () => () => tl });
 const window = { MOTION: info, __mtl: tl };
 const ctx = vm.createContext({ window, gsap: tl, console: { error() {}, log() {}, warn() {} },

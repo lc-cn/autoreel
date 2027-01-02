@@ -24,12 +24,15 @@
   class Thing { // 一个能动的东西。进场、移动、抖动分在三层上，互相不打架
     constructor(s, id) { this.s = s; this.id = id; this.shown = false; }
     _t(t) { return this.s.when(t); }
+    _room(max) { const b = document.getElementById(this.id).getBBox(); return Math.max(30, Math.min(max, this.y0 + b.y - (this.s.k ? 320 : 520))); } // 头顶离标题（开场是钩子句）还有多少空
     in(t, how = "pop", d) {
       const el = sel(this.id, "a"); t = this._t(t);
       const V = { pop: [{ scale: 0 }, { scale: 1 }, 0.45, "back.out(1.7)"], up: [{ y: 90 }, { y: 0 }, 0.45, "power3.out"], drop: [{ y: -500 }, { y: 0 }, 0.55, "bounce.out"],
-        left: [{ x: -900 }, { x: 0 }, 0.7, "power3.out"], right: [{ x: 900 }, { x: 0 }, 0.7, "power3.out"], fade: [{}, {}, 0.3, "none"], grow: [{ scaleY: 0 }, { scaleY: 1 }, 0.65, "back.out(1.4)"], stamp: [{ scale: 2.4 }, { scale: 1 }, 0.28, "power4.in"] }[how];
+        left: [{ x: -900 }, { x: 0 }, 0.7, "power3.out"], right: [{ x: 900 }, { x: 0 }, 0.7, "power3.out"], fade: [{}, {}, 0.3, "none"], grow: [{ scaleY: 0 }, { scaleY: 1 }, 0.65, "back.out(1.4)"], stamp: [{ scale: 1.6 }, { scale: 1 }, 0.28, "power4.in"] }[how];
+      this.t1 = t;
       if (how === "draw") return this.draw(t, d);
       if (!V) throw new Error(`没有「${how}」这种进场`);
+      if (how === "drop") V[0] = { y: -this._room(500) }; // 从上面落下来，但不从标题上穿过去
       const early = this.s.k === 0 && t <= 0.15; // 第 0 帧就要有画面：开场的东西已经在场，只差最后一小段动作
       if (early && how !== "fade") for (const p in V[0]) V[0][p] = p.startsWith("scale") ? 0.8 : V[0][p] * 0.15;
       act(t, d || V[2]);
@@ -38,8 +41,8 @@
       const org = how === "grow" ? "50% 100%" : "50% 50%";
       if (!this.shown && !early) gsap.set(el, { opacity: 0 });
       this.shown = true;
-      if (!early) tl.set(el, { opacity: ["left", "right", "grow", "drop"].includes(how) ? 1 : 0 }, t);
-      if (!early && !["left", "right", "grow", "drop"].includes(how)) tl.to(el, { opacity: 1, duration: 0.15 }, t);
+      if (!early) tl.set(el, { opacity: ["left", "right", "grow"].includes(how) ? 1 : 0 }, t);
+      if (!early && !["left", "right", "grow"].includes(how)) tl.to(el, { opacity: 1, duration: 0.15 }, t);
       if (how !== "fade") tl.fromTo(el, { ...V[0], transformOrigin: org }, { ...V[1], duration: d || V[2], ease: V[3], immediateRender: early }, t);
       this._wheels(t, d || V[2], how === "left" ? -500 : how === "right" ? 500 : 0);
       return this;
@@ -55,15 +58,25 @@
     }
     out(t, how = "fade", d = 0.4) {
       const el = sel(this.id, "a"); t = this._t(t);
-      const v = { fade: { opacity: 0 }, up: { y: -1400 }, down: { y: 1500 }, left: { x: -1300 }, right: { x: 1300 }, shrink: { scale: 0, transformOrigin: "50% 50%" } }[how];
+      const v = { fade: { opacity: 0 }, up: { y: -this._room(400), opacity: 0 }, down: { y: 1500 }, left: { x: -1300 }, right: { x: 1300 }, shrink: { scale: 0, transformOrigin: "50% 50%" } }[how];
       if (!v) throw new Error(`没有「${how}」这种退场`);
-      act(t, d); if (!["fade", "shrink"].includes(how)) cue(t, "fly");
+      act(t, d); this.t2 = t; if (!["fade", "shrink"].includes(how)) cue(t, "fly");
       tl.to(el, { ...v, duration: how === "fade" ? d : d + 0.25, ease: "power2.in" }, t); tl.set(el, { opacity: 0 }, t + d + 0.27);
       this._wheels(t, d + 0.25, how === "left" ? 0 : how === "right" ? 700 : 0, true);
       return this;
     }
     move(t, x, y = 0, d = 0.7, ease = "power2.inOut") { t = this._t(t); act(t, d); if (ease === "power4.in") cue(t + d, "thud"); tl.to(sel(this.id, "m"), { x, y, duration: d, ease }, t); this._wheels(t, d, x * 0.9, true); return this; }
     zoom(t, k, d = 0.35) { act(this._t(t), d); tl.to(sel(this.id, "m"), { scale: k, transformOrigin: "50% 50%", duration: d, ease: "back.out(1.6)" }, this._t(t)); return this; }
+    /** 从左到右露出来；gone: true 是从左到右擦掉。从 gun() 返回的时刻开始、用同样的秒数，就是枪走到哪里，哪里变样 */
+    wipe(t, d = 1.5, { gone = false } = {}) {
+      t = this._t(t); act(t, d);
+      const g = document.getElementById(this.id), id = `${this.id}_w`, B = 2600;
+      g.insertAdjacentHTML("beforeend", `<clipPath id="${id}"><rect x="${-B / 2}" y="${-B}" width="${B}" height="${2 * B}"/></clipPath>`);
+      g.querySelector(".me").setAttribute("clip-path", `url(#${id})`);
+      tl.fromTo(`#${id} rect`, { attr: gone ? { x: -60 } : { x: -60 - B } }, { attr: gone ? { x: 1140 } : { x: 1140 - B }, duration: d * 1.11, ease: "none" }, t);
+      if (!this.shown) this.in(t, "fade", 0.01);
+      return this;
+    }
     dim(t, v = 0.3) { act(this._t(t), 0.3); tl.to(sel(this.id, "e"), { opacity: v, duration: 0.3 }, this._t(t)); return this; }
     shake(t, n = 5) { act(this._t(t), 0.4); tl.to(sel(this.id, "e"), { keyframes: { x: [0, -14, 14, -10, 10, 0] }, duration: 0.09 * n, ease: "none" }, this._t(t)); return this; }
     hop(t, h = 40) { t = this._t(t); act(t, 0.5); tl.to(sel(this.id, "e"), { y: -h, duration: 0.18, ease: "power2.out" }, t); tl.to(sel(this.id, "e"), { y: 0, duration: 0.32, ease: "bounce.out" }, t + 0.18); return this; }
@@ -80,20 +93,21 @@
   }
 
   class Scene {
-    constructor(k, t0, col, row) { this.k = k; this.t0 = t0; this.x = col * W; this.y = row * H; this.g = document.createElementNS(NS, "g"); this.g.setAttribute("id", `ms${k}`); this.g.setAttribute("transform", `translate(${this.x} ${this.y})`); world.appendChild(this.g); this.n = 0; }
+    constructor(k, t0, col, row) { this.k = k; this.t0 = t0; this.x = col * W; this.y = row * H; this.g = document.createElementNS(NS, "g"); this.g.setAttribute("id", `ms${k}`); this.g.setAttribute("transform", `translate(${this.x} ${this.y})`); world.appendChild(this.g); this.n = 0; this.words = []; }
     when(x, off = 0) { return when(x, this.t0, off); }
     /** 放一段 SVG，(x,y) 是它的原点。返回能动的东西 */
     put(x, y, svg, k = 1) {
       const id = `m${this.k}_${this.n++}`;
       this.g.insertAdjacentHTML("beforeend", `<g transform="translate(${x} ${y})"><g id="${id}"><g class="mm"><g class="ma"><g class="me"><g transform="scale(${k})">${svg}</g></g></g></g></g></g>`);
-      return new Thing(this, id);
+      const g = new Thing(this, id); g.y0 = y; return g;
     }
+    _say(str, x, y, svg) { const g = this.put(x, y, svg); g.str = str; this.words.push(g); return g; } // 记下来，最后检查有没有一闪而过的字
     icon(name, x, y, { size = 220, color, ...o } = {}) { if (!ICON[name]) throw new Error(`没有「${name}」这个图标，可用：${Object.keys(ICON).join("、")}`); return this.put(x - size / 2, y - size / 2, ICON[name](color, o), size / 200); }
     text(x, y, str, { size = 64, color = C.ink, align = "middle", light = false, width } = {}) {
       if (width) size = Math.min(size, Math.floor(width / Math.max(1, [...String(str)].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : 0.62), 0))));
-      return this.put(x, y, `<text text-anchor="${align}" font-size="${size}" fill="${color}"${light ? "" : ` stroke="${color}" stroke-width="${size * 0.045}"`}>${esc(str)}</text>`);
+      return this._say(str, x, y, `<text text-anchor="${align}" font-size="${size}" fill="${color}"${light ? "" : ` stroke="${color}" stroke-width="${size * 0.045}"`}>${esc(str)}</text>`);
     }
-    tag(x, y, str, { color = C.red, size = 48 } = {}) { const w = [...str].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : 0.62), 0) * size + 48, h = size * 1.7; return this.put(x, y, `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="18" fill="${color}" ${INK}/><text text-anchor="middle" y="${size * 0.36}" font-size="${size}" fill="${C.card}" stroke="${C.card}" stroke-width="2">${esc(str)}</text>`); }
+    tag(x, y, str, { color = C.red, size = 48 } = {}) { const w = [...str].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : 0.62), 0) * size + 48, h = size * 1.7; return this._say(str, x, y, `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="18" fill="${color}" ${INK}/><text text-anchor="middle" y="${size * 0.36}" font-size="${size}" fill="${C.card}" stroke="${C.card}" stroke-width="2">${esc(str)}</text>`); }
     card(x, y, w, h) { return this.put(x, y, `<rect x="12" y="14" width="${w}" height="${h}" rx="28" fill="#d8c9b0"/><rect width="${w}" height="${h}" rx="28" fill="${C.card}" ${INK}/>`); }
     ground(y) { return this.put(0, y, `<path d="M-200 0 H1280" fill="none" ${INK}/>`); }
     line(x1, y1, x2, y2, { color = C.ink, w = 9, dash = false } = {}) { return this.put(0, 0, `<path d="M${x1} ${y1} L${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"${dash ? ' stroke-dasharray="20 16"' : ""}/>`); }
@@ -114,6 +128,56 @@
         return b; });
     }
   }
+
+  // ── 剖面图组件（讲原理用）：方法见 docs/代码动效.md「讲原理：剖面图」
+  const MAT = "#CDC6BA", GRAIN = "#A79E90", DEPTH = [0.85, 1.08, 0.78, 1.02, 0.88, 1.1];
+  // 六个小坑：口小肚大，东西流进去变硬就拔不出来。坑口中心在 x = 50 + 158i
+  const PITS = DEPTH.map((k, i) => `h${i ? 94 : 78} c6 ${20 * k} -30 ${34 * k} -30 ${74 * k} c0 ${32 * k} 26 ${50 * k} 62 ${50 * k} s62 ${-18 * k} 62 ${-50 * k} c0 ${-40 * k} -36 ${-54 * k} -30 ${-74 * k}`).join(" ");
+  Object.assign(Scene.prototype, {
+    /** 一块材料的剖面，横贯画面，y 是表面。pits: true 时表面有小坑 */
+    slab(y, h = 330, { color = MAT, grain = GRAIN, pits = false } = {}) {
+      return this.put(0, y, `<path d="M-60 0 ${pits ? PITS : ""} H1240 V${h} H-60Z" fill="${color}" ${INK}/>` +
+        [60, 300, 540, 780].map((x, i) => `<path d="M${x} ${h - 60 - (i % 2) * 30} l60 -50 M${x + 60} ${h - 50 - (i % 2) * 30} l34 -28" stroke="${grain}" stroke-width="8" stroke-linecap="round" fill="none"/>`).join(""));
+    },
+    /** 沿着小坑贴一层薄的（底漆、油膜），y 和 slab 一样 */
+    film(y, { color = C.yellow, w = 22 } = {}) { return this.put(0, y, [[C.ink, w + 14], [color, w]].map(([c, z]) => `<path d="M-60 0 ${PITS} H1240" fill="none" stroke="${c}" stroke-width="${z}" stroke-linejoin="round"/>`).join("")); },
+    /** 盖在 slab 上的一层（涂层、水、冰、油）：先写 layer 再写 slab，slab 的小坑会被它填满。depth 是往下灌多深 */
+    layer(y, h = 110, { color = C.green, depth = 140, shine = "#FFFFFF66" } = {}) {
+      return this.put(0, y, `<path d="M-60 ${-h} H1240 V${depth} H-60Z" fill="${color}" ${INK}/><path d="M20 ${-h + 30} H170 M210 ${-h + 30} H250" stroke="${shine}" stroke-width="10" stroke-linecap="round" fill="none"/>`);
+    },
+    /** 放大镜头：在整件东西的 (x,y) 圈一下，虚线拉到下面的剖面（y2 是剖面表面）。说明「下面是这里放大后的样子」 */
+    lens(t, x, y, y2, { r = 40, color = C.red } = {}) {
+      t = this.when(t); const a = [this.put(x, y, `<circle r="${r}" fill="none" stroke="${color}" stroke-width="10"/>`).in(t, "pop"),
+        this.line(x - r * 0.75, y + r * 0.7, 70, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade"), this.line(x + r * 0.75, y + r * 0.7, 890, y2 - 40, { color, w: 7, dash: true }).in(t + 0.1, "fade")];
+      return { out: (...v) => a.forEach(g => g.out(...v)) };
+    },
+    /** 一把朝下的喷枪，从左走到右，边走边喷；喷出来的东西直直落到剖面表面 y2。返回「第一颗落地」的时刻，给 wipe 用 */
+    gun(t, y2, { d = 1.8, kind = "drop", color = C.green, label = "", body = C.yellow, n = Math.round(d * 11) } = {}) {
+      t = this.when(t); const x0 = 60, run = 820, y = y2 - 300, fall = 0.24;
+      for (let i = 0; i < n; i++) {
+        const a = t + i * d / n, x = x0 + run * i / n, dx = ((i * 37) % 5 - 2) * 16, r = kind === "grain" ? 12 : 9 + (i % 3) * 3;
+        const g = this.put(x, y + 10, `<circle r="${r}" fill="${color}" stroke="${C.ink}" stroke-width="5"/>`);
+        g.in(a, "fade", 0.02); g.move(a, dx, y2 - y - 20, fall, "none");
+        if (kind === "grain") { g.move(a + fall, dx * 2.2, y2 - y - 120 - (i % 4) * 20, 0.2, "power2.out"); g.out(a + fall + 0.15, "fade", 0.1); } else g.out(a + fall, "fade", 0.02);
+      }
+      const b = this.put(x0, y, `<path d="M-22 0 L-34 -56 H34 L22 0Z" fill="${C.ink}"/><rect x="-96" y="-200" width="192" height="146" rx="26" fill="${body}" ${INK}/><path d="M0 -200 Q0 -250 60 -250" fill="none" ${INK}/><text y="-106" text-anchor="middle" font-size="62" fill="${C.card}" stroke="${C.card}" stroke-width="2">${esc(label)}</text>`);
+      cue(t, "spray");
+      b.in(t - 0.35, "fade", 0.2); b.move(t, run, 0, d, "none"); b.out(t + d + 0.1, "fade", 0.2);
+      return t + fall;
+    },
+    /** 一串小颗粒（水滴 drop、砂粒 grain）从 (x,y) 飞到剖面表面 y2，铺满整个宽度。t 写短语；sweep: true 从左到右依次落，d 是总时长 */
+    spray(t, x, y, y2, { n = 12, kind = "drop", color = C.green, bounce = false, sweep = false, d = n * 0.1 } = {}) {
+      t = this.when(t); const quiet = cues.length;
+      const shape = kind === "grain" ? `<circle r="13" fill="${color}" stroke="${C.ink}" stroke-width="5"/>` : `<path d="M0 -30 Q24 0 0 18 Q-24 0 0 -30Z" fill="${color}" stroke="${C.ink}" stroke-width="6"/>`;
+      for (let i = 0; i < n; i++) {
+        const a = t + i * d / n, to = sweep ? 40 + i * 900 / n : 110 + (i * 173) % 780, g = this.put(x, y, shape);
+        g.in(a, "pop", 0.05); g.move(a + 0.02, to - x, y2 - y - 15, 0.3, "power1.in");
+        if (bounce) { g.move(a + 0.33, to - x + 30, y2 - y - 130 - (i % 4) * 25, 0.22, "power2.out"); g.out(a + 0.5, "fade", 0.12); } else g.out(a + 0.33, "shrink", 0.03);
+      }
+      cues.length = quiet; cue(t, "spray"); // 一颗颗的声音合成一声「嘶」
+      return this;
+    },
+  });
 
   const wheel = x => `<g class="wh"><circle cx="${x}" cy="142" r="24" fill="${C.ink}"/><circle cx="${x}" cy="142" r="10" fill="${C.card}"/><path d="M${x} 130 V154 M${x - 12} 142 H${x + 12}" stroke="${C.ink}" stroke-width="3"/></g>`;
   const P = (d, f, w = 8) => `<path d="${d}" fill="${f}" stroke="${C.ink}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -156,7 +220,7 @@
     hourglass: (c = C.yellow) => P("M50 26 H150 Q150 74 108 100 Q150 126 150 174 H50 Q50 126 92 100 Q50 74 50 26Z", C.card) + P("M66 174 Q72 138 100 128 Q128 138 134 174Z", c, 4) + `<path d="M36 22H164M36 178H164" stroke="${C.ink}" stroke-width="14" stroke-linecap="round"/>`,
   };
 
-  // 镜头：右、下、右、下……排开，摄像机从一个推到下一个；每个镜头里再缓慢推近，画面不停住
+  // 镜头：从左到右排开，摄像机从一个推到下一个（只横着走，不会扫过标题和字幕）；旧镜头边走边淡出，不露硬边；每个镜头里再缓慢推近，画面不停住
   const list = [];
   const M = {
     C, cues, icons: Object.keys(ICON),
@@ -165,7 +229,7 @@
       const prev = list[list.length - 1], k = list.length;
       const t0 = k === 0 ? 0 : typeof where === "number" ? D.starts[where - 1] : when(where, prev.t0) - 0.25;
       if (t0 === undefined || (prev && t0 <= prev.t0)) throw new Error(`第 ${k + 1} 个镜头「${where}」的时间不在上一个镜头之后`);
-      const s = new Scene(k, t0, Math.ceil(k / 2), Math.floor(k / 2)); list.push(s); fn(s, M); return s;
+      const s = new Scene(k, t0, k, 0); list.push(s); fn(s, M); return s;
     },
     _end() {
       if (!list.length) throw new Error("motion.js 里一个镜头都没写");
@@ -176,10 +240,15 @@
         if (a - last > 3.2 && last < D.end) { const p = D.pieces.filter(x => x[1] < a && x[2] > last).map(x => x[0]).join(" / "); console.error(`画面空档：${last.toFixed(1)}–${a.toFixed(1)} 秒没有任何动作（口播：${p}），给这几句配上动作`); }
         last = Math.max(last, b);
       });
+      list.forEach((s, i) => { // 字停得太短看不清；预览的时间是估的，要求留足 0.8 秒，真实配音快一点也够，免得配完音才退回
+        const e = i + 1 < list.length ? list[i + 1].t0 - 0.25 : D.end;
+        s.words.forEach(g => { const a = g.t1 ?? s.t0, left = Math.min(g.t2 ?? e, e) - a; if (left < (window.__mpreview ? 0.8 : 0.3)) console.error(`「${g.str}」只出现 ${Math.max(0, left).toFixed(1)} 秒就没了，看不清：让它早点进场，或者去掉`); });
+      });
+      window.__mcuts = list.slice(1).map(s => s.t0);
       list.forEach((s, i) => {
         const e = i + 1 < list.length ? list[i + 1].t0 : D.end, k = 1.045, a = i ? s.t0 + 0.45 : 0;
-        if (i) { gsap.set(s.g, { opacity: 0 }); tl.set(s.g, { opacity: 1 }, s.t0 - 0.27); } // 不在画面里的镜头藏起来
-        if (i + 1 < list.length) tl.set(s.g, { opacity: 0 }, list[i + 1].t0 + 0.46);
+        if (i) { gsap.set(s.g, { opacity: 0 }); tl.to(s.g, { opacity: 1, duration: 0.22 }, s.t0 - 0.25); } // 不在画面里的镜头藏起来
+        if (i + 1 < list.length) tl.to(s.g, { opacity: 0, duration: 0.3 }, list[i + 1].t0 - 0.15);
         if (i) tl.to(cam, { x: -s.x, y: -s.y, scale: 1, duration: 0.7, ease: "power3.inOut" }, s.t0 - 0.25);
         const b = i + 1 < list.length ? e - 0.26 : e;
         if (b - a > 0.5) tl.to(cam, { x: -s.x * k - W * (k - 1) / 2, y: -s.y * k - H * (k - 1) / 2, scale: k, duration: b - a, ease: "sine.inOut" }, a);

@@ -508,7 +508,10 @@ def main():
         opts = [str(x).strip() for x in (data.get("ask_options") or [])][:2]
         pick = f"{opts[0]}的打A，{opts[1]}的打B。" if len(opts) == 2 else ""
         pick = pick or "评论区告诉我。"
-        data["outro"] = f"{ask}{'' if ask[-1:] in '？?。！!' else '。'}{pick}关注我，{follow_text(S)}。"
+        ask += "" if ask[-1:] in "？?。！!" else "。"
+        data["outro"] = f"{ask}{pick}关注我，{follow_text(S)}。"
+        if fmt == "motion":  # 结尾页只有字，停久了人就划走：只念问题，选项和「关注我」写在画面上，3 秒左右收住
+            data["outro"] = ask
     data.setdefault("outro", S["outro"])
     vs = S.get("voice") or {}  # 频道的配音语气：mood 默认语气，intro_mood / outro_mood 开场和结尾
     lines = ([{"text": data["intro"], "mood": data.get("intro_mood") or vs.get("intro_mood", "轻快")}]

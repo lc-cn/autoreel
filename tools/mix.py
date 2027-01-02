@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SFX_DIR = os.path.join(HERE, "node_modules", "hyperframes", "dist", "skills", "media-use", "audio", "assets", "sfx")
 SFX_GAIN = {"whoosh-short": 0.30, "whoosh": 0.28, "pop": 0.22, "click-soft": 0.25, "chime": 0.28, "riser": 0.22, "sparkle": 0.22, "ping": 0.2,
             # 代码动效的动作声（_synth 合成，没有版权问题）；压在人声下面，听得到但不抢话
-            "thud": 0.42, "stamp": 0.40, "slide": 0.16, "fly": 0.20, "draw": 0.13, "count": 0.15}
+            "thud": 0.42, "stamp": 0.40, "slide": 0.16, "fly": 0.20, "draw": 0.13, "spray": 0.10, "count": 0.15}
 ALIAS = {"slide": "whoosh-short", "fly": "whoosh"}
 
 
@@ -54,6 +54,9 @@ def _synth(name, sr):
     elif name == "draw":  # 记号笔划过纸面
         t = np.arange(int(sr * 0.45)) / sr
         a = noise(len(t), 1500, 5500) * np.sin(np.pi * t / t[-1]) ** 0.7 * (0.75 + 0.25 * np.sin(2 * np.pi * 17 * t))
+    elif name == "spray":  # 喷枪、水滴一路喷过去的「嘶」
+        t = np.arange(int(sr * 1.7)) / sr
+        a = noise(len(t), 2000, 7000) * np.minimum(1, t / 0.12) * np.minimum(1, (t[-1] - t) / 0.4)
     elif name == "count":  # 数字滚动：越来越慢的几声「嗒」
         a = np.zeros(int(sr * 0.9))
         tk = np.arange(int(sr * 0.03)) / sr
