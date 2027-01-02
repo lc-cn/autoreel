@@ -17,6 +17,7 @@
     throw new Error(`口播里没有「${x}」（只能从这个镜头开始往后找）`);
   }
   const acts = [], act = (t, d) => acts.push([t, t + d]); // 哪些时刻画面上有动作（浮动和镜头慢推不算）
+  const cues = [], cue = (t, kind) => cues.push([Math.round(Math.max(0, t) * 1000) / 1000, kind]); // 动作的声音：撞上、飞过的那一刻（tools/motion_cues.mjs 收集，tools/mix.py 配音）
   const sel = (id, part) => `#${id} .m${part}`;
   const INK = `stroke="${C.ink}" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"`;
 
@@ -32,6 +33,8 @@
       const early = this.s.k === 0 && t <= 0.15; // 第 0 帧就要有画面：开场的东西已经在场，只差最后一小段动作
       if (early && how !== "fade") for (const p in V[0]) V[0][p] = p.startsWith("scale") ? 0.8 : V[0][p] * 0.15;
       act(t, d || V[2]);
+      const n = d || V[2], S = { pop: [0.06, "pop"], drop: [n * 0.36, "thud"], stamp: [n, "stamp"], left: [0, "slide"], right: [0, "slide"] }[how]; // drop 的第一次落地在 36% 处
+      if (S && !early) cue(t + S[0], S[1]);
       const org = how === "grow" ? "50% 100%" : "50% 50%";
       if (!this.shown && !early) gsap.set(el, { opacity: 0 });
       this.shown = true;
@@ -42,7 +45,7 @@
       return this;
     }
     draw(t, d = 0.6) { // 线条像用笔画出来
-      t = this._t(t); act(t, d);
+      t = this._t(t); act(t, d); cue(t, "draw");
       document.getElementById(this.id).querySelectorAll("path, line, polyline").forEach(p => {
         const L = Math.ceil(p.getTotalLength()) + 2;
         gsap.set(p, { strokeDasharray: L, strokeDashoffset: L, opacity: 0 });
@@ -54,12 +57,12 @@
       const el = sel(this.id, "a"); t = this._t(t);
       const v = { fade: { opacity: 0 }, up: { y: -1400 }, down: { y: 1500 }, left: { x: -1300 }, right: { x: 1300 }, shrink: { scale: 0, transformOrigin: "50% 50%" } }[how];
       if (!v) throw new Error(`没有「${how}」这种退场`);
-      act(t, d);
+      act(t, d); if (!["fade", "shrink"].includes(how)) cue(t, "fly");
       tl.to(el, { ...v, duration: how === "fade" ? d : d + 0.25, ease: "power2.in" }, t); tl.set(el, { opacity: 0 }, t + d + 0.27);
       this._wheels(t, d + 0.25, how === "left" ? 0 : how === "right" ? 700 : 0, true);
       return this;
     }
-    move(t, x, y = 0, d = 0.7, ease = "power2.inOut") { t = this._t(t); act(t, d); tl.to(sel(this.id, "m"), { x, y, duration: d, ease }, t); this._wheels(t, d, x * 0.9, true); return this; }
+    move(t, x, y = 0, d = 0.7, ease = "power2.inOut") { t = this._t(t); act(t, d); if (ease === "power4.in") cue(t + d, "thud"); tl.to(sel(this.id, "m"), { x, y, duration: d, ease }, t); this._wheels(t, d, x * 0.9, true); return this; }
     zoom(t, k, d = 0.35) { act(this._t(t), d); tl.to(sel(this.id, "m"), { scale: k, transformOrigin: "50% 50%", duration: d, ease: "back.out(1.6)" }, this._t(t)); return this; }
     dim(t, v = 0.3) { act(this._t(t), 0.3); tl.to(sel(this.id, "e"), { opacity: v, duration: 0.3 }, this._t(t)); return this; }
     shake(t, n = 5) { act(this._t(t), 0.4); tl.to(sel(this.id, "e"), { keyframes: { x: [0, -14, 14, -10, 10, 0] }, duration: 0.09 * n, ease: "none" }, this._t(t)); return this; }
@@ -69,7 +72,7 @@
       tl.to(sel(this.id, "e"), { y: -h, duration: (t1 - t0) / n, ease: "sine.inOut", yoyo: true, repeat: n - 1 }, t0); return this;
     }
     count(t, a, b, { d = 0.8, dec = 0, pre = "", suf = "" } = {}) { // 数字滚动
-      act(this._t(t), d);
+      act(this._t(t), d); cue(this._t(t), "count");
       const o = { v: a }, el = document.getElementById(this.id).querySelector("text"), put = () => { el.textContent = pre + o.v.toFixed(dec) + suf; };
       put(); tl.fromTo(o, { v: a }, { v: b, duration: d, ease: "power2.out", onUpdate: put, immediateRender: false }, this._t(t)); return this;
     }
@@ -156,7 +159,7 @@
   // 镜头：右、下、右、下……排开，摄像机从一个推到下一个；每个镜头里再缓慢推近，画面不停住
   const list = [];
   const M = {
-    C, icons: Object.keys(ICON),
+    C, cues, icons: Object.keys(ICON),
     /** where：第几段（0 是开场）或一句口播短语；从那一刻起进入这个镜头 */
     scene(where, fn) {
       const prev = list[list.length - 1], k = list.length;

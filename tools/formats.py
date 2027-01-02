@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 
 import layout as LY
 import scenes as SC
@@ -271,6 +272,7 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
     js.append(f'tl.fromTo("#outro .askq", {{y: 60, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(out_start + 0.05)});')
     js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(out_start + 0.5)});')
     js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(out_start + 0.9)});')
+    outro_beat(js, G.ask_options(data), "#outro .opt:nth-child(%d)", "#outro .follow", out_start, dur)
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     css = f"""
@@ -361,6 +363,7 @@ def _kinetic(G, S, ctx, data, times, dur, spoken):
     js.append(f'tl.fromTo("#outro .askq", {{scale: 1.4, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.3, ease: "power3.out"}}, {T(out_start + 0.05)});')
     js.append(f'tl.fromTo("#outro .opt", {{y: 80, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.3, ease: "back.out(2)", stagger: 0.1}}, {T(out_start + 0.45)});')
     js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(out_start + 0.9)});')
+    outro_beat(js, G.ask_options(data), "#outro .opt:nth-child(%d)", "#outro .follow", out_start, dur)
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     css = f"""
@@ -453,6 +456,7 @@ def _quiz(G, S, ctx, data, times, dur, spoken):
     js.append(f'tl.fromTo("#outro .askq", {{y: 60, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(out_start + 0.05)});')
     js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(out_start + 0.5)});')
     js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(out_start + 0.9)});')
+    outro_beat(js, G.ask_options(data), "#outro .opt:nth-child(%d)", "#outro .follow", out_start, dur)
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     css = f"""
@@ -838,6 +842,42 @@ def motion_source(data, folder="."):
     return src, ("不能用" + "、".join(bad)) if bad else ""
 
 
+def action_cues(info, src, taken, end, gap=0.3):
+    """代码动效里每个动作的音效 [(秒, 音效名)]。拿不到时返回 []，不影响出片。
+
+    挨得太近（0.3 秒内）的只留最重的一声；taken 是已经有声音的时刻（转场），让开它们。同一种声音轮流换一点音高，不像机器在敲。"""
+    try:
+        r = subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "motion_cues.mjs")],
+                           input=json.dumps({"info": info, "src": src}, ensure_ascii=False), capture_output=True, text=True, timeout=30)
+        if r.returncode:
+            raise RuntimeError(next((x for x in r.stderr.splitlines() if "Error" in x), r.stderr)[:120])
+        cues = json.loads(r.stdout)
+    except Exception as e:
+        print(f"提醒：动作音效没加上（{e}）")
+        return []
+    weight = ["stamp", "thud", "count", "fly", "slide", "draw", "pop"]  # 越靠前越重要
+    keep = []
+    for t, k in sorted(cues, key=lambda c: (weight.index(c[1]), c[0])):
+        if t < end and all(abs(t - x) >= gap for x in taken) and all(abs(t - x) >= gap for x, _ in keep):
+            keep.append((t, k))
+    seen, out = {}, []
+    for t, k in sorted(keep):
+        i = seen[k] = seen.get(k, -1) + 1
+        out.append((t, f"{k}@{(1.0, 1.07, 0.94, 1.03)[i % 4]}"))
+    return out
+
+
+def outro_beat(js, opts, opt, follow, out_start, dur):
+    """结尾页停得久：两个选项轮流点一下；没有选项就让「关注我」轻轻呼吸，不停成一张图。opt 里的 %d 是第几个选项。"""
+    beat = out_start + 2.0
+    while beat < dur - 1.0:
+        for k, sel in enumerate((opt % 1, opt % 2) if len(opts) == 2 else (follow, follow)):
+            at = beat + k * 1.2
+            if at < dur - 0.9:
+                js.append(f'tl.fromTo("{sel}", {{scale: 1}}, {{scale: 1.06, duration: 0.25, ease: "sine.inOut", yoyo: true, repeat: 1, repeatDelay: 0.3, immediateRender: false}}, {T(at)});')
+        beat += 2.4
+
+
 def _motion(G, S, ctx, data, times, dur, spoken):
     items = data["items"]
     n, starts, ends, hook_end, out_start = _layout(data, times)
@@ -878,7 +918,12 @@ def _motion(G, S, ctx, data, times, dur, spoken):
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     said = [(p, round(a, 3), round(b, 3)) for p, a, b, *_ in _pieces(G, spoken, times, S, skip={len(times) - 1})]
-    info = json.dumps({"pieces": said, "starts": [round(x, 3) for x in starts], "end": round(out_start, 3)}, ensure_ascii=False).replace("</", "<\\/")
+    info = {"pieces": said, "starts": [round(x, 3) for x in starts], "end": round(out_start, 3)}
+    acts = action_cues(info, src, [t + 0.1 for t, k in events if k == "whoosh-short"], out_start)
+    if acts:  # 动作自己有声音了，关键词的「叮」只留离动作远的
+        events = [(t, k) for t, k in events if k != "pop" or all(abs(t - a) >= 0.5 for a, _ in acts)] + acts
+        print(f"动作音效：{len(acts)} 处")
+    info = json.dumps(info, ensure_ascii=False).replace("</", "<\\/")
     lib = open(os.path.join(G.HERE, "motion.js"), encoding="utf-8").read()
     js.append(f"\nwindow.MOTION = {info}; window.__mtl = tl;\n{lib}\n(function () {{\n{src}\n}})();\nM._end();\n")
     css = f"""
