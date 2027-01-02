@@ -426,7 +426,7 @@ def _chart(i, n, it, shot, s, e, S, ctx, split_title):
     vmin = min(0, min(d["value"] for d in data))
     span = (vmax - vmin) or 1
     y = lambda v: bot - (v - vmin) / span * (bot - top)
-    fmt = lambda v: (f"{v:.1f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
+    fmt = lambda v: (f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
     k = len(data)
     parts = [f'<line x1="0" y1="{y(0):.1f}" x2="{W}" y2="{y(0):.1f}" stroke="rgba(255,255,255,0.35)" stroke-width="3"/>']
     js = _text_js(i, s, e, with_ghost=False, with_bar=False)

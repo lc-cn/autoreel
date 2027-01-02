@@ -20,12 +20,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片"}
+NAMES = {"classic": "经典版", "immersive": "实拍沉浸", "kinetic": "大字快剪", "quiz": "答题挑战", "soft": "柔光卡片", "motion": "代码动效"}
 HINTS = {
     "classic": "按 brief 正常写，shot 类型要有变化。",
-    "immersive": "每一段都要给 footage 的 queries（2–3 组英文关键词，写画面里看得见的东西），brief 要求卡通的频道改给 toon 镜头（全屏卡通）；图表、地图不会显示，数字要在口播里说清楚。",
+    "immersive": "每一段都要给 footage 的 queries（2–3 组英文关键词，写画面里看得见的东西），brief 要求卡通的频道改给 toon 镜头（全屏卡通）；有数字对比的段落可以用 chart（浮在实拍上，queries 照写）；地图、时间线不会显示。",
     "kinetic": "口播会逐个短语变成满屏大字：多用短句，逗号之间不超过 8 个字；每段 1–2 个 **关键词**；不需要实拍和图表（这种形式不显示卡通镜头）。",
-    "soft": "柔光卡片：浅色卡片风格。每段给 shot：有数字对比用 chart（会画成浅彩柱状图），能拍的给 footage 的 queries、讲情节的给 toon（都放在圆角卡片里），都没有时卡片里显示这一段的第一个 **关键词**，所以每段都要标 **关键词**；标题（title）用 | 分两行，每行不超过 8 个字。",
+    "soft": "柔光卡片：浅色卡片风格。每段给 shot：有数字对比用 chart（会画成浅彩柱状图），来龙去脉、链条用 timeline，能拍的给 footage 的 queries、讲情节的给 toon（都放在圆角卡片里），都没有时卡片里显示这一段的第一个 **关键词**，所以每段都要标 **关键词**；再按口播先后写 points（每 2–3 秒一条要点，念到哪条出哪条）；标题（title）用 | 分两行，每行不超过 8 个字。",
+    "motion": "代码动效（试验）：先照 docs/代码动效.md 写好 $W/motion.js 再出片，每一段画出口播讲的动作和变化，不是把字放大；shot 不用写。改两次还过不了检查，就把 format 改成 soft 出片。",
     "quiz": "必须写 \"quiz\": {\"question\": 题目（不超过 16 字）, \"options\": [3 个选项，每个不超过 6 字，只有 1 个对，另外 2 个要像真的], \"answer\": 正确选项的序号（从 0 开始）}；"
             "第 1 段 say 以「答案是A，……」开头先揭晓再讲为什么；hook 可以直接写题目；ask 写「你答对了吗？」配 [\"答对了\",\"答错了\"]。",
 }

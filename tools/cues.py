@@ -55,14 +55,18 @@ def text_for(n_items, seg_index, numbering):
 
 
 # 各视频形式里空着的位置（避开抖音顶部导航栏、右侧按钮栏和底部文案区）
-POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220)}
+POS = {"classic": (80, 420), "immersive": (60, 330), "kinetic": (70, 340), "soft": (520, 186), "quiz": (60, 1220), "motion": (290, 100)}
 # 提问卡比关注胶囊大：柔光卡片整条盖住频道名那一行（不压进度条）；答题挑战放在标题和字幕之间，不挡字幕
-ASK_POS = {"classic": (80, 396), "soft": (60, 172), "quiz": (60, 1110)}
+ASK_POS = {"classic": (80, 396), "soft": (60, 172), "quiz": (60, 1110), "motion": (60, 172)}
+# 代码动效：图形从 y 320 画起，所以提示不进画面区。关注胶囊放在 AI 标识右边；提问卡也放那一行；那一行有来源标注时才盖住段落标题（标题先隐去）
+MOTION_TITLE = ".ltag, .ltt"
 
 
 def inject(proj, at, text, fmt="classic"):
     span = (f'<span style="display:inline-block;font-size:36px;font-weight:800;color:#fff;background:#ff2c55;padding:10px 26px;'
             f'border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.25);-webkit-text-stroke:.02em #fff">{html.escape(text)}</span>')
+    if fmt == "motion" and 'class="clip srcf' in open(os.path.join(proj, "index.html"), encoding="utf-8").read():
+        return _put(proj, "fcue", at, HOLD, span, fmt, (60, 190), hide=MOTION_TITLE)  # 那一行右边有来源，改为盖住标题
     _put(proj, "fcue", at, HOLD, span, fmt)
 
 
@@ -77,11 +81,19 @@ def inject_ask(proj, at, ask, options=(), fmt="classic"):
     else:
         tip = "评论区说说你的"
     fs, ts = (LY.fit(["💬 " + ask], width - 54, 34), 26) if fmt == "soft" else (34, 28)  # 柔光卡片那条空位只有两行高：问题缩成一行
+    if fmt == "motion" and 'class="clip srcf' not in open(os.path.join(proj, "index.html"), encoding="utf-8").read():
+        # AI 标识右边那一行空着：做成扁扁的两行放进去，标题照常露着
+        w = 1080 - 290 - 170
+        tip2 = f"{A} {html.escape(opts[0])}　{B} {html.escape(opts[1])}　打在评论区" if opts else tip
+        span = (f'<span style="display:inline-block;max-width:{w}px;font-size:{LY.fit(["💬 " + ask], w - 50, 32)}px;line-height:1.25;font-weight:800;color:#1d1d1f;background:#fff;'
+                f'padding:8px 20px;border-radius:18px;border-left:8px solid #ff2c55;box-shadow:0 4px 12px rgba(0,0,0,.2);white-space:nowrap">💬 {html.escape(ask)}'
+                f'<br><span style="font-size:26px;font-weight:700;color:#555">{tip2}</span></span>')
+        return _put(proj, "acue", at, ASK_HOLD, span, fmt, (290, 72))
     size = f"display:block;width:{width}px" if fmt == "soft" else f"display:inline-block;max-width:{width}px"
     span = (f'<span style="{size};font-size:{fs}px;line-height:1.3;font-weight:800;color:#1d1d1f;background:rgba(255,255,255,.96);'
             f'padding:14px 22px;border-radius:22px;border-left:10px solid #ff2c55;box-shadow:0 6px 18px rgba(0,0,0,.25)">💬 {html.escape(ask)}'
             f'<br><span style="font-size:{ts}px;font-weight:700;color:#555;white-space:nowrap">{tip}</span></span>')
-    _put(proj, "acue", at, ASK_HOLD, span, fmt, (x, y), hide="#top" if fmt == "soft" else "")
+    _put(proj, "acue", at, ASK_HOLD, span, fmt, (x, y), hide={"soft": "#top", "motion": MOTION_TITLE}.get(fmt, ""))
 
 
 def _put(proj, cid, at, hold, span, fmt, pos=None, hide=""):

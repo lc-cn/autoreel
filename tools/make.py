@@ -181,6 +181,10 @@ def main():
     W = a.work or f"/tmp/autoreel-work/{a.channel}-{D}" + (f"-{a.slot}" if a.slot else "")
     os.makedirs(W, exist_ok=True)
     json.dump(data, open(os.path.join(W, "script.json"), "w"), ensure_ascii=False, indent=1)
+    if data["format"] == "motion":  # 代码动效：画面代码跟着稿子走
+        mf = os.path.join(os.path.dirname(os.path.abspath(a.script)), os.path.basename(str(data.get("motion") or "motion.js")))
+        if os.path.exists(mf) and os.path.abspath(mf) != os.path.abspath(os.path.join(W, os.path.basename(mf))):
+            shutil.copy(mf, W)
     res = {"channel": a.channel, "name": S.get("name", a.channel), "date": D, "work": W, "problems": [], "warnings": list(rule_warnings), "format": data.get("format")}
 
     def finish(code):
@@ -222,6 +226,10 @@ def main():
         finish(2)
     if not str(data.get("ask", "")).strip():
         res["warnings"].append("没有 ask（互动问题）：结尾只请关注，评论会少")
+    import formats as FM  # 这个形式画不出来的镜头，配音前先说
+    for x in FM.not_shown(data, FM.pick(data, S)):
+        print("⚠ " + x, flush=True)
+        res["warnings"].append(x)
     try:
         # 1. 配音 + 画面工程 + 文案 + 发布信息
         proj = os.path.join(W, "proj")
@@ -274,6 +282,15 @@ def main():
         print("③ 检查帧（请逐张查看：中文正常、标题没被切断、左上角有「内容由AI生成」、图表地图和口播一致）：")
         for f in res["frames"]:
             print("   " + f)
+        try:  # 整条片子的缩略图 + 主画面静止时间
+            import review_video
+            res["review"] = rv = review_video.review(out, os.path.join(W, "frames"))
+            print(f"   整条片子的缩略图（每 2 秒一格，从头过一遍节奏）：{'、'.join(rv['sheets'])}")
+            print(f"   主画面停住 3 秒以上的时间占 {rv['still_share']:.0%}，最长 {rv['still_longest']:.0f} 秒")
+            if data["format"] == "motion" and rv["still_longest"] > 3.5 and any(a < dur - 8 for a, _ in rv["still"]):
+                res["warnings"].append(f"代码动效有画面停住：{rv['still']}，给这几秒补上动作")
+        except Exception as e:  # noqa: BLE001
+            res["warnings"].append(f"自审没跑成（{e}），请看检查帧")
 
         try:
             res["footage"] = json.load(open(os.path.join(proj, "素材.json"), encoding="utf-8"))

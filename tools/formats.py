@@ -6,10 +6,12 @@
   kinetic    大字快剪：没有背景图，口播的每个短语变成满屏大字，跟着节奏换色、换动作；适合讲透、冷知识
   soft       柔光卡片：暖灰底 + 淡极光、浅色主卡、无描边白卡片、胶囊按钮，黑白主色，浅彩只区分类别（按《柔光卡片设计包》）
   quiz       答题挑战：开场出题 + 选项，倒数 3 秒，揭晓答案后再讲解；适合成语、冷知识
-             需要在稿子里写 "quiz": {"question": "…", "options": ["…", "…", "…"], "answer": 0}
+  motion     代码动效（试验，默认不启用）：画面由这一期的 motion.js 画出来，跟着口播一步步动；写法见 docs/代码动效.md
+             quiz 需要在稿子里写 "quiz": {"question": "…", "options": ["…", "…", "…"], "answer": 0}
 
 gen_hf.build() 遇到 classic 以外的形式时调用这里的 build(fmt, ...)。
 """
+import json
 import os
 import re
 import shutil
@@ -17,7 +19,7 @@ import shutil
 import layout as LY
 import scenes as SC
 
-FORMATS = ("classic", "immersive", "kinetic", "quiz", "soft")
+FORMATS = ("classic", "immersive", "kinetic", "quiz", "soft", "motion")
 T = lambda x: f"{x:.3f}"
 QUIZ_GAP = 3.0  # 答题挑战：念完题目后留给观众想的秒数（画面倒数 3、2、1）
 
@@ -28,6 +30,23 @@ def pick(data, S):
 
 
 # ───────── 公共部分 ─────────
+SHOWS = {"classic": None, "immersive": {"chart"}, "soft": {"chart", "timeline"}, "kinetic": set(), "quiz": set(), "motion": None}  # 各形式画得出来的信息镜头（None = 都行）
+SHOT_CN = {"chart": "图表", "map": "地图", "timeline": "时间线", "quote": "金句", "asset": "你的素材"}
+
+
+def not_shown(data, fmt):
+    """稿子里写了、但这个形式画不出来的镜头：[提醒文字]。配音前就说，免得渲完才发现画面是空的。"""
+    ok = SHOWS.get(fmt)
+    if ok is None:
+        return []
+    out = []
+    for i, it in enumerate(data.get("items") or []):
+        t = (it.get("shot") or {}).get("type")
+        if t in SHOT_CN and t not in ok:
+            out.append(f"第 {i + 1} 段写的是{SHOT_CN[t]}（{t}），这个形式（{fmt}）不显示" + ("，画面会用实拍" if _queries(it) and fmt != "kinetic" else "，画面会只剩文字") + "；想显示就换镜头类型")
+    return out
+
+
 def _pieces(G, spoken, times, S, skip=()):
     """把逐句时间切成字幕短语：[(文字, 开始, 结束, 行号, 这一行的关键词)]。skip 里的行号不出字幕。"""
     sents = (G.tts.synth.last or {}).get("sents") or []
@@ -91,13 +110,20 @@ def _footage(ctx, key, qs, s, e, js):
     return "".join(out)
 
 
-def _ask_block(G, data, S, top):
-    """结尾：互动问题大字 + A/B 选项 + 关注我。"""
+def _ask_block(G, data, S, top, big=False):
+    """结尾：互动问题大字 + A/B 选项 + 关注我。big：字和选项放大，撑满画面中段（代码动效用，背景是空纸）。"""
     ask = G.tts.display_text(data.get("ask") or "").strip()
     opts = G.ask_options(data)
     btns = "".join(f'<div class="opt o{k}"><b>{"AB"[k]}</b>{G.E(x)}</div>' for k, x in enumerate(opts))
     ls, fs = LY.fit_lines(ask, 10, 840, 76, height=230)  # 三行也不能压到下面的选项
     follow = f"关注我 · {G.follow_text(S)}"
+    if big:
+        ls, fs = LY.fit_lines(ask, 7, 840, 128, height=460)
+        osz = LY.fit(opts, 262, 72) if opts else 0
+        return (f'<div class="askq" style="top:{top}px;font-size:{fs}px">{LY.mark_html(ls)}</div>'
+                + (f'<div class="opts" style="top:{top + 500}px;font-size:{osz}px">{btns}</div><div class="hint" style="top:{top + 750}px">评论区打 A 或 B</div>' if opts else
+                   f'<div class="hint" style="top:{top + 500}px">评论区告诉我</div>')
+                + f'<div class="follow" style="top:{top + 850}px;font-size:{LY.fit([follow], 780, 48)}px">{G.E(follow)}</div>')
     return (f'<div class="askq" style="top:{top}px;font-size:{fs}px">{LY.mark_html(ls)}</div>'
             + (f'<div class="opts" style="top:{top + 260}px">{btns}</div><div class="hint" style="top:{top + 400}px">评论区打 A 或 B</div>' if opts else
                f'<div class="hint" style="top:{top + 220}px">评论区告诉我</div>')
@@ -178,7 +204,7 @@ def build(fmt, G, data, times, dur, proj, spoken):
     ctx = SC.Ctx(proj, G.ROOT, os.environ.get("AUTOREEL_CACHE", "/tmp/ziying-footage-cache"))
     ctx.cast = data.get("cast") or {}
     ctx.screen(data)
-    fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft}[fmt]
+    fn = {"immersive": _immersive, "kinetic": _kinetic, "quiz": _quiz, "soft": _soft, "motion": _motion}[fmt]
     events, kinds = fn(G, S, ctx, data, times, dur, spoken)
     return ctx, events, kinds
 
@@ -195,17 +221,27 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
     for i, it in enumerate(items):
         ctx.text(it["tag"], it["title"])
         f = _footage(ctx, str(i), _queries(it), starts[i], ends[i], js)
-        kinds.append(("toon" if (it.get("shot") or {}).get("type") == "toon" else "footage") if f else "title")
+        sh = it.get("shot") or {}
+        chart = _soft_chart(sh, _cat(it["tag"])) if sh.get("type") == "chart" else ""
+        kinds.append("chart" if chart else ("toon" if sh.get("type") == "toon" else "footage") if f else "title")
         body.append(f)
+        if chart:  # 图表放在白卡里，垫在实拍上；没有实拍就垫频道底色
+            ctx.text("".join(str(d.get("label", "")) + str(d.get("value", "")) for d in sh["data"] if isinstance(d, dict)), str(sh.get("unit", "")), "单位：.")
+            cs = starts[i] + 0.35
+            body.append(f'<div id="ch{i}" class="clip icard" data-start="{T(cs)}" data-duration="{T(ends[i] - cs)}" data-track-index="5">{chart}</div>')
+            js.append(f'tl.fromTo("#ch{i}", {{y: 70, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(cs)});')
+            js.append(f'tl.fromTo("#ch{i} .sbar", {{scaleY: 0, transformOrigin: "50% 100%"}}, {{scaleY: 1, transformOrigin: "50% 100%", duration: 0.6, ease: "power3.out", stagger: 0.35}}, {T(cs + 0.3)});')
+            js.append(f'tl.fromTo("#ch{i} .sval", {{opacity: 0}}, {{opacity: 1, duration: 0.25, stagger: 0.35}}, {T(cs + 0.7)});')
+            js.append(f'tl.fromTo("#ch{i}", {{scale: 1}}, {{scale: 1.05, duration: {T(max(0.2, ends[i] - cs - 0.5))}, ease: "none", immediateRender: false}}, {T(cs + 0.4)});')
         # 段落小标题：左上角一闪而过，告诉观众现在讲什么，不挡画面
         title, tfs = G.E(it["title"].replace("|", "")), ""
-        if not f:
+        if not (f or chart):
             tls = LY.split_title(it["title"])
             title, tfs = LY.mark_html(tls), f' style="font-size:{LY.fit(tls, 850, 96)}px"'
-        big = "" if f else " big"  # 没有实拍时，标题放大居中，当作标题卡
-        body.append(f'<div id="lt{i}" class="clip lt{big}" data-start="{T(starts[i])}" data-duration="{T(min(ends[i] - starts[i], 3.2 if f else ends[i] - starts[i]))}" data-track-index="4"><span class="ltag">{G.E(it["tag"])}</span><span class="ltt"{tfs}>{title}</span></div>')
+        big = "" if f or chart else " big"  # 没有实拍时，标题放大居中，当作标题卡
+        body.append(f'<div id="lt{i}" class="clip lt{big}" data-start="{T(starts[i])}" data-duration="{T(min(ends[i] - starts[i], 3.2 if f and not chart else ends[i] - starts[i]))}" data-track-index="4"><span class="ltag">{G.E(it["tag"])}</span><span class="ltt"{tfs}>{title}</span></div>')
         js.append(f'tl.fromTo("#lt{i}", {{x: -60, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out"}}, {T(starts[i] + 0.1)});')
-        if f:
+        if f and not chart:
             js.append(f'tl.to("#lt{i}", {{opacity: 0, duration: 0.3}}, {T(starts[i] + 2.8)});')
         # 段与段之间白闪一下，像剪辑点
         body.append(f'<div id="fl{i}" class="clip flash" data-start="{T(starts[i])}" data-duration="0.2" data-track-index="8"></div>')
@@ -248,6 +284,11 @@ def _immersive(G, S, ctx, data, times, dur, spoken):
       .ltt {{ font-size: 40px; font-weight: 800; text-shadow: 0 3px 12px rgba(0,0,0,0.7); white-space: nowrap; }}
       .lt.big {{ top: 640px; flex-direction: column; align-items: flex-start; gap: 30px; }}
       .lt.big .ltt {{ font-size: 96px; font-weight: 900; }}
+      .icard {{ position: absolute; z-index: 2; left: 70px; right: 170px; top: 440px; padding: 44px 44px 36px; border-radius: 40px; background: rgba(255,255,255,0.95); box-shadow: 0 20px 60px rgba(0,0,0,0.35); }}
+      .icard .schart {{ width: 100%; height: auto; display: block; }}
+      .icard .sval {{ font-size: 52px; font-weight: 800; fill: {SOFT["ink"]}; }}
+      .icard .slbl {{ font-size: 36px; font-weight: 600; fill: {SOFT["muted"]}; }}
+      .icard .sunit {{ font-size: 30px; color: {SOFT["muted"]}; margin-top: 4px; }}
       .flash {{ position: absolute; inset: 0; background: #fff; }}
       .cap {{ position: absolute; left: 40px; right: 150px; top: 1180px; text-align: center; }}
       .cap span {{ display: inline-block; font-size: 76px; font-weight: 900; line-height: 1.25; color: #fff;
@@ -467,7 +508,7 @@ def _soft_chart(shot, cat):
     vmax = max(d["value"] for d in data) or 1
     k = len(data)
     bw = min(120, (W - 40) / k * 0.6)
-    fmtv = lambda v: (f"{v:.1f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
+    fmtv = lambda v: (f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
     parts = [f'<line x1="0" y1="{bot}" x2="{W}" y2="{bot}" stroke="{SOFT["track"]}" stroke-width="3"/>']
     for j, d in enumerate(data):
         cx = 20 + (j + 0.5) * (W - 40) / k
@@ -484,6 +525,100 @@ def _soft_chart(shot, cat):
 def html_escape(x):
     import html
     return html.escape(str(x))
+
+
+POINT_GAP = 2.8  # 柔光卡片的要点最多隔这么久出一条，画面不会停住 3 秒以上
+
+
+def _bare(x):
+    return re.sub(r"[^\w%.]", "", x)
+
+
+def _spoken(segs):
+    """整段口播去掉标点后的字，和每个字念到的时间。"""
+    flat, at = "", []
+    for p, a, b, _, _ in segs:
+        w = _bare(p)
+        at += [a + (b - a) * j / max(1, len(w)) for j in range(len(w))]
+        flat += w
+    return flat, at
+
+
+def _soft_timeline(i, sh, segs, s0, e0, cat, ctx):
+    """时间线 / 链条图画在白卡里：念到哪一环出哪一环，竖线一直往下长。返回 (HTML, 动画)；不到 2 个节点返回空。"""
+    ev = [(str(x["year"]), str(x["text"])) for x in sh.get("events") or [] if x.get("year") and x.get("text")][:5]
+    if len(ev) < 2:
+        return "", []
+    flat, at = _spoken(segs)
+    found, pos = [], 0
+    for yr, tx in ev:  # 先按显示的字找，再按左边的年份 / 角色找
+        ks = [k for k in (flat.find(_bare(tx), pos), flat.find(_bare(yr), pos)) if k >= 0]
+        found.append(at[ks[0]] if ks else None)
+        pos = ks[0] + 1 if ks else pos
+    m, lo, hi = len(ev), s0 + 0.5, e0 - 1.6
+    ts = []
+    for j in range(m):  # 口播里找不到的，在前后两环之间匀开
+        t = found[j]
+        if t is None:
+            prev = ts[-1] if ts else lo
+            k = next((k for k in range(j + 1, m) if found[k] is not None), None)
+            t = lo if not ts else prev + ((found[k] if k else hi) - prev) / ((k if k else m - 1) - j + 1)
+        ts.append(min(max(t, ts[-1] + 0.5 if ts else lo), max(hi, lo) + 0.5 * j))
+    step = 500 / m
+    yfs, tfs = LY.fit([y for y, _ in ev], 190, 46), LY.fit([t for _, t in ev], 470, 52)
+    rows, js = f'<div class="tline" id="tl{i}" style="top:{40 + step / 2:.0f}px;height:{step * (m - 1):.0f}px;background:{SOFT["accent"][cat]}"></div>', []
+    for j, (yr, tx) in enumerate(ev):
+        ctx.text(yr, tx)
+        rows += (f'<div class="tlr" id="tl{i}_{j}" style="top:{40 + step * j:.0f}px;height:{step:.0f}px"><i style="border-color:{SOFT["accent"][cat]}"></i>'
+                 f'<b style="font-size:{yfs}px">{html_escape(yr)}</b><span style="font-size:{tfs}px">{html_escape(tx)}</span></div>')
+        js.append(f'tl.fromTo("#tl{i}_{j}", {{x: 40, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.35, ease: "{EASE_IN}"}}, {T(ts[j])});')
+        if j + 1 < m:
+            js.append(f'tl.to("#tl{i}_{j}", {{opacity: 0.5, duration: 0.25}}, {T(max(ts[j] + 0.36, ts[j + 1]))});')
+            js.append(f'tl.fromTo("#tl{i}", {{scaleY: {j / (m - 1):.3f}}}, {{scaleY: {(j + 1) / (m - 1):.3f}, duration: {T(ts[j + 1] - ts[j])}, ease: "none", immediateRender: {"true" if j == 0 else "false"}}}, {T(ts[j])});')
+    t = ts[-1] + 2.2
+    while t + 0.7 * m < e0 - 0.4:  # 出齐以后还有一段口播：从头到尾再依次点亮一遍
+        for j in range(m):
+            rest = 0.5 if j + 1 < m else 1
+            js.append(f'tl.fromTo("#tl{i}_{j}", {{opacity: {rest}, x: 0}}, {{opacity: 1, x: 18, duration: 0.25, ease: "sine.inOut", yoyo: true, repeat: 1, repeatDelay: 0.3, immediateRender: false}}, {T(t + 0.7 * j)});')
+        t += 0.7 * m + 1.6
+    return rows, js
+
+
+def _soft_points(it, segs, s0, e0, key):
+    """卡片里的要点：[(文字, 出现时间)]，念到哪条出哪条。
+
+    稿子写了 points（口播原话里的短语，或 {"text": 显示的字, "at": 口播原话}）就用它；没写、或中间空得太久，
+    就从字幕短语里补：优先带关键词和数字的，跳过「据××」「××介绍」这类交代来源的话。
+    """
+    bare = _bare
+    flat, at = _spoken(segs)
+    pts, pos = [], 0
+    for x in it.get("points") or []:
+        x = x if isinstance(x, dict) else {"text": x}
+        txt = str(x.get("text") or "").replace("**", "").strip()
+        k = flat.find(bare(str(x.get("at") or txt)), pos)
+        if not txt or not bare(str(x.get("at") or txt)) or k < 0:
+            print(f"提醒：要点「{txt}」在这一段口播里找不到（要按先后写口播里的原话），跳过")
+            continue
+        pts.append((txt, at[k])); pos = k + 1
+    cand = []
+    for p, a, _, _, kws in segs:
+        txt = p.strip("，。！？、；：,.!?;: ")
+        if len(bare(txt)) < 2 or bare(txt) == bare(key):
+            continue
+        score = 2 * any(k in txt for k in kws) + bool(re.search(r"\d|[一二三四五六七八九十百千万两]+[成倍年月天次个万亿元]", txt)) - 3 * bool(re.match(r"据|来自", txt) or re.search(r"(介绍|表示|报道|消息|提醒)$", txt))
+        cand.append((txt, a, score))
+    out, last = [], s0
+    for txt, a in pts + [(None, e0)]:
+        while a - last > POINT_GAP + 0.2:  # 离下一条太久：补一条
+            near = [c for c in cand if last + (0.5 if not out else 1.0) <= c[1] <= min(last + POINT_GAP, a - 1.0)] or [c for c in cand if last + 0.5 < c[1] < a - 0.8][:1]
+            if not near:
+                break
+            c = max(near, key=lambda c: (c[2], c[1]))
+            out.append((c[0], c[1])); last = c[1]
+        if txt:
+            out.append((txt, a)); last = a
+    return out
 
 
 def _soft(G, S, ctx, data, times, dur, spoken):
@@ -512,11 +647,12 @@ def _soft(G, S, ctx, data, times, dur, spoken):
     hook_html = LY.mark_html(hl)
     rows = "".join(f'<div class="arow" id="ar{i}"><span class="tile" style="background:{SOFT["tint"][cats[i]]}">{i + 1}</span><span class="atit" style="font-size:{LY.fit([it["title"].replace("|", "")], 658, 46)}px">{E(it["title"].replace("|", ""))}</span></div>' for i, it in enumerate(items))
     body.append(f'<div id="hook" class="clip" data-start="0" data-duration="{T(hook_end)}" data-track-index="5"><div class="hero"><div class="hcap">{E("今天说 %d 件事" % n if SC.numbering(S) != "none" else S.get("slogan", ""))}</div><div class="hbig" style="font-size:{fs}px">{hook_html}</div></div><div class="card alist">{rows}</div></div>')
-    js.append(f'tl.fromTo("#hook .hero", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, 0.05);')
+    js.append(f'tl.fromTo("#hook .hero", {{y: 24}}, {{y: 0, duration: 0.28, ease: "{EASE_IN}"}}, 0);')
     js.append(f'tl.fromTo("#hook .arow", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}", stagger: 0.12}}, 0.6);')
     js.append(f'tl.fromTo("#hook .hbig em", {{backgroundSize: "0% 26%"}}, {{backgroundSize: "100% 26%", duration: 0.4, ease: "power2.out"}}, 0.45);')
     js.append(f'tl.to("#hook", {{opacity: 0, y: -24, duration: 0.18}}, {T(hook_end - 0.18)});')
     events.append((0.05, "whoosh-short"))
+    pieces = _pieces(G, spoken, times, S, skip={0, len(times) - 1})
     # 每段：标题行（浅彩圆块 + 标签胶囊）+ 大标题 + 内容卡（实拍 / 图表 / 主卡）
     for i, it in enumerate(items):
         s0, e0 = starts[i], ends[i]
@@ -527,6 +663,10 @@ def _soft(G, S, ctx, data, times, dur, spoken):
         if sh.get("type") == "chart":
             media = _soft_chart(sh, c)
             kind = "chart" if media else "card"
+        tl_js = []
+        if sh.get("type") == "timeline":
+            media, tl_js = _soft_timeline(i, sh, [x for x in pieces if x[3] == i + 1], s0, e0, c, ctx)
+            kind = "timeline" if media else "card"
         if not media and qs:
             part = (e0 - s0) / max(1, min(len(qs), 3))
             vids = []
@@ -546,12 +686,34 @@ def _soft(G, S, ctx, data, times, dur, spoken):
             js.append(f'tl.to("#mc{i}", {{opacity: 0, duration: 0.18}}, {T(e0 - 0.18)});')
             js.append(f'tl.fromTo("#mc{i} .mv", {{scale: 1}}, {{scale: 1.08, duration: {T(e0 - s0)}, ease: "none"}}, {T(s0)});')
             inner = ""
+        elif kind == "timeline":
+            inner = f'<div class="card tcard">{media}</div>'
         elif kind == "chart":
             inner = f'<div class="card ccard">{media}</div>'
         else:
             kw = re.findall(r"\*\*(.+?)\*\*", re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", it.get("say", "")))
-            wls, wfs = LY.fit_lines(kw[0] if kw else it["tag"], 6, 746, 120, most=2)
-            inner = f'<div class="hero2 qcard"><span class="tile big" style="background:{SOFT["tint"][c]}"><i style="background:{SOFT["accent"][c]}"></i></span><div class="qt" style="font-size:{wfs}px">{LY.mark_html(wls)}</div></div>'
+            key = kw[0] if kw else it["tag"]
+            pts = _soft_points(it, [x for x in pieces if x[3] == i + 1], s0, e0, key)
+            pages = max(1, -(-len(pts) // 3))
+            size = -(-len(pts) // pages) if pts else 1  # 每页最多 3 条，各页条数匀开
+            pfs = LY.fit([x[0] for x in pts], 640, 58) if pts else 58
+            rows = ""
+            for k, (txt, a) in enumerate(pts):
+                ctx.text(txt)
+                pg = k // size
+                rows += (f'<div class="pt" id="pt{i}_{k}" style="top:{(k % size) * 112}px;font-size:{pfs}px"><i style="background:{SOFT["accent"][c]}"></i><span>{E(txt)}</span></div>')
+                js.append(f'tl.fromTo("#pt{i}_{k}", {{y: 28, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.3, ease: "{EASE_IN}"}}, {T(a)});')
+                if k + 1 < len(pts):  # 念到下一条：同一页的变淡，满一页就清掉换新的
+                    nxt = pts[k + 1][1]
+                    if (k + 1) // size == pg:
+                        js.append(f'tl.to("#pt{i}_{k}", {{opacity: 0.45, duration: 0.25}}, {T(max(a + 0.32, nxt))});')
+                    else:
+                        js.append(f'tl.to("{", ".join(f"#pt{i}_{j}" for j in range(pg * size, k + 1))}", {{opacity: 0, duration: 0.15}}, {T(max(a + 0.32, nxt - 0.15))});')
+            wls, wfs = LY.fit_lines(key, 8, 746, 112, most=1)
+            grow = min(1.4, 740 / max(1.0, LY.em(LY.plain(key)) * wfs))  # 第一条要点出来前，关键词大一号放在卡片中间
+            if pts:
+                js.append(f'tl.fromTo("#sc{i} .qt", {{y: 170, scale: {grow:.2f}}}, {{y: 0, scale: 1, duration: 0.35, ease: "power3.inOut"}}, {T(max(s0 + 0.5, pts[0][1] - 0.2))});')
+            inner = f'<div class="hero2 qcard"><div class="qt" style="font-size:{wfs}px">{LY.mark_html(wls)}</div><div class="pts">{rows}</div></div>'
         head = f'<div class="shead"><span class="tile" style="background:{SOFT["tint"][c]}">{i + 1}</span><span class="tag">{E(it["tag"])}</span></div>'
         tls = LY.split_title(it["title"], 10)
         ttl = LY.mark_html(tls)
@@ -559,14 +721,17 @@ def _soft(G, S, ctx, data, times, dur, spoken):
         js.append(f'tl.fromTo("#sc{i} .shead, #sc{i} .stitle", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}", stagger: 0.08}}, {T(s0 + 0.05)});')
         if kind == "chart":
             js.append(f'tl.fromTo("#sc{i} .ccard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0 + 0.2)});')
-            js.append(f'tl.fromTo("#sc{i} .sbar", {{scaleY: 0}}, {{scaleY: 1, duration: 0.5, ease: "power3.out", stagger: 0.1}}, {T(s0 + 0.4)});')
+            js.append(f'tl.fromTo("#sc{i} .sbar", {{scaleY: 0, transformOrigin: "50% 100%"}}, {{scaleY: 1, transformOrigin: "50% 100%", duration: 0.5, ease: "power3.out", stagger: 0.1}}, {T(s0 + 0.4)});')
+        elif kind == "timeline":
+            js.append(f'tl.fromTo("#sc{i} .tcard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0 + 0.2)});')
+            js.extend(tl_js)
         elif kind == "card":
             js.append(f'tl.fromTo("#sc{i} .qcard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(s0 + 0.2)});')
         js.append(f'tl.to("#sc{i} .shead, #sc{i} .stitle", {{opacity: 0, duration: 0.18}}, {T(e0 - 0.18)});')
         events.append((max(0.0, s0 - 0.1), "whoosh-short"))
     # 字幕：白色胶囊卡片，ink 字；关键词下面一条图标色的底线（图标色只画图形，不给字上色）
     popped = set()
-    for k, (p, s0, e0, li, kw) in enumerate(_pieces(G, spoken, times, S, skip={0, len(times) - 1})):
+    for k, (p, s0, e0, li, kw) in enumerate(pieces):
         h, hit = _em(G, p, kw)
         ci = cats[min(max(li - 1, 0), n - 1)]
         body.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s0)}" data-duration="{T(e0 - s0)}" data-track-index="7"><span style="--acc:{SOFT["accent"][ci]};font-size:{LY.fit([p], 770, 56)}px">{h}</span></div>')
@@ -585,6 +750,12 @@ def _soft(G, S, ctx, data, times, dur, spoken):
     js.append(f'tl.fromTo("#outro .ocard", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(out_start + 0.05)});')
     js.append(f'tl.fromTo("#outro .sopt", {{y: 24, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.28, ease: "{EASE_IN}", stagger: 0.1}}, {T(out_start + 0.45)});')
     js.append(f'tl.fromTo("#outro .sfollow", {{scale: 0.96, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.28, ease: "{EASE_IN}"}}, {T(out_start + 0.8)});')
+    if len(opts) == 2:  # 结尾停得久：两个选项轮流点一下
+        beat = out_start + 2.0
+        while beat < dur - 2.4:
+            for k in (1, 2):
+                js.append(f'tl.fromTo("#outro .sopt:nth-child({k})", {{scale: 1, backgroundColor: "rgba(255,255,255,0.72)"}}, {{scale: 1.08, backgroundColor: "#ffd98a", duration: 0.25, ease: "sine.inOut", yoyo: true, repeat: 1, repeatDelay: 0.6, immediateRender: false}}, {T(beat + (k - 1) * 1.2)});')
+            beat += 2.4
     if data.get("ask"):
         events.append((out_start + 0.3, "chime"))
     ink, mu = SOFT["ink"], SOFT["muted"]
@@ -623,12 +794,21 @@ def _soft(G, S, ctx, data, times, dur, spoken):
       .mcard {{ position: absolute; left: 60px; right: 170px; top: 740px; height: 600px; border-radius: 56px; overflow: hidden; box-shadow: {SOFT["shadow"]}; opacity: 0; background: {SOFT["sunken"]}; }}
       .mcard .mv {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
       .ccard {{ position: absolute; left: 0; right: 0; top: 360px; padding: 36px 40px 30px; }}
+      .tcard {{ position: absolute; left: 0; right: 0; top: 360px; height: 580px; }}
+      .tline {{ position: absolute; left: 61px; width: 8px; border-radius: 8px; opacity: .55; transform-origin: 50% 0; }}
+      .tlr {{ position: absolute; left: 44px; right: 40px; display: flex; align-items: center; opacity: 0; white-space: nowrap; }}
+      .tlr i {{ flex: none; width: 42px; height: 42px; border-radius: 50%; border: 10px solid; background: {SOFT["surface"]}; }}
+      .tlr b {{ flex: none; width: 200px; margin: 0 14px 0 24px; font-weight: 600; color: {mu}; }}
+      .tlr span {{ font-weight: 700; -webkit-text-stroke: .02em currentColor; }}
       .schart {{ width: 100%; height: auto; display: block; }}
       .sval {{ font-size: 40px; font-weight: 600; fill: {ink}; font-variant-numeric: tabular-nums; }}
       .slbl {{ font-size: 32px; fill: {mu}; }}
       .sunit {{ font-size: 28px; color: {mu}; margin-top: 4px; }}
-      .qcard {{ position: absolute; left: 0; right: 0; top: 360px; height: 560px; padding: 56px 52px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 40px; }}
-      .qt {{ font-size: 120px; font-weight: 900; line-height: 1.2; white-space: nowrap; -webkit-text-stroke: .03em currentColor; }}
+      .qcard {{ position: absolute; left: 0; right: 0; top: 360px; height: 580px; padding: 44px 52px; }}
+      .qt {{ transform-origin: left center; font-size: 120px; font-weight: 900; line-height: 1.2; white-space: nowrap; -webkit-text-stroke: .03em currentColor; }}
+      .pts {{ position: absolute; left: 52px; right: 52px; top: 210px; height: 340px; }}
+      .pt {{ position: absolute; left: 0; right: 0; height: 100px; display: flex; align-items: center; gap: 26px; font-weight: 600; white-space: nowrap; -webkit-text-stroke: .02em currentColor; opacity: 0; }}
+      .pt i {{ flex: none; width: 22px; height: 22px; border-radius: 8px; }}
       .cap {{ position: absolute; left: 60px; right: 170px; top: 1370px; text-align: center; }}
       .cap span {{ display: inline-block; font-size: 56px; font-weight: 600; line-height: 1.35; padding: 18px 40px; border-radius: 999px; background: {SOFT["surface"]}; color: {ink}; box-shadow: {SOFT["shadow"]}; -webkit-text-stroke: .02em currentColor; }}
       #outro {{ position: absolute; inset: 0; }}
@@ -641,3 +821,93 @@ def _soft(G, S, ctx, data, times, dur, spoken):
 """
     _page(G, data, S, ctx, dur, times, css, "\n".join(body), js, extra_text="今天说件事评论区打A或B告诉我单位：" + md + S.get("slogan", "") + "0123456789")
     return events, kinds
+
+
+# ───────── 代码动效（试验）─────────
+MOTION_BANNED = {r"Math\.random": "随机数", r"\bDate\b|performance\.now": "当前时间", r"\bset(?:Timeout|Interval)\b|requestAnimationFrame": "定时器",
+                 r"\bfetch\b|XMLHttpRequest|https?://|\bimport\b|\beval\b": "网络或外部代码", r"</script": "script 标签"}
+
+
+def motion_source(data, folder="."):
+    """这一期的动效代码：稿子旁边的 motion.js（或稿子里 "motion" 写的文件名）。返回 (代码, 不能用的原因)。"""
+    f = os.path.join(folder, os.path.basename(str(data.get("motion") or "motion.js")))
+    if not os.path.exists(f):
+        return "", f"没有 {os.path.basename(f)}"
+    src = open(f, encoding="utf-8").read()
+    bad = [why for pat, why in MOTION_BANNED.items() if re.search(pat, src)]
+    return src, ("不能用" + "、".join(bad)) if bad else ""
+
+
+def _motion(G, S, ctx, data, times, dur, spoken):
+    items = data["items"]
+    n, starts, ends, hook_end, out_start = _layout(data, times)
+    src, why = motion_source(data)
+    if why:
+        raise SystemExit(f"代码动效：{why}")
+    E = G.E
+    js, body, events = [], [], []
+    body.append(f'<div id="mpaper" class="clip" data-start="0" data-duration="{T(dur)}" data-track-index="0"></div>')
+    body.append(f'<div id="mstage" class="clip" data-start="0" data-duration="{T(out_start)}" data-track-index="1"><div id="mcam"><svg id="mworld" width="1080" height="1920" viewBox="0 0 1080 1920"></svg></div></div>')
+    hook = re.sub(r"\{([^{}|]+)\|[^{}]*\}", r"\1", data.get("hook") or data["intro"])
+    hl, fs = LY.fit_lines(hook, 9, 850, 104, height=300, leading=1.25)
+    body.append(f'<div id="hook" class="clip" data-start="0" data-duration="{T(hook_end)}" data-track-index="5" style="font-size:{fs}px">{LY.mark_html(hl)}</div>')
+    js.append('tl.fromTo("#hook", {y: 24}, {y: 0, duration: 0.3, ease: "power3.out"}, 0);')
+    js.append(f'tl.to("#hook", {{opacity: 0, y: -40, duration: 0.2}}, {T(hook_end - 0.2)});')
+    for i, it in enumerate(items):
+        ctx.text(it["tag"], it["title"])
+        title = it["title"].replace("|", "")
+        body.append(f'<div id="lt{i}" class="clip lt" data-start="{T(starts[i])}" data-duration="{T(ends[i] - starts[i])}" data-track-index="4"><span class="ltag">{E(it["tag"])}</span><span class="ltt" style="font-size:{LY.fit([title], 760 - 36 * LY.em(it["tag"]), 46)}px">{E(title)}</span></div>')
+        js.append(f'tl.fromTo("#lt{i}", {{x: -60, opacity: 0}}, {{x: 0, opacity: 1, duration: 0.3, ease: "power3.out"}}, {T(starts[i] + 0.1)});')
+        js.append(f'tl.to("#lt{i}", {{opacity: 0, duration: 0.18}}, {T(ends[i] - 0.18)});')
+        events.append((max(0.0, starts[i] - 0.1), "whoosh-short"))
+    popped = set()
+    caps = _pieces(G, spoken, times, S, skip={0, len(times) - 1})
+    for k, (p, s, e, li, kw) in enumerate(caps):
+        h, hit = _em(G, p, kw)
+        body.append(f'<div class="clip cap" id="cap{k}" data-start="{T(s)}" data-duration="{T(e - s)}" data-track-index="7"><span{cap_size(p, 850, 64)}>{h}</span></div>')
+        js.append(f'tl.fromTo("#cap{k} span", {{y: 14, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.12, ease: "power2.out"}}, {T(s)});')
+        if hit and li not in popped:
+            events.append((s, "pop")); popped.add(li)
+    body.append(f'<div id="outro" class="clip" data-start="{T(out_start)}" data-duration="{T(dur - out_start)}" data-track-index="8">{_ask_block(G, data, S, 400, big=True)}</div>')
+    js.append(f'tl.fromTo("#outro .askq", {{y: 60, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.35, ease: "power3.out"}}, {T(out_start + 0.05)});')
+    # 选项等问题念完再弹，关注等念到「关注我」再弹：结尾页一直有新东西出来
+    tail = [(p, a, b) for p, a, b, li, _ in _pieces(G, spoken, times, S, skip=set(range(len(times) - 1)))]
+    t_fol = next((a for p, a, _ in tail if "关注" in p), out_start + 0.9)
+    t_opt = min(max([b for p, _, b in tail if "关注" not in p and b <= t_fol + 0.05] or [out_start + 0.5]) - 0.5, out_start + 2.2)
+    t_opt, t_fol = max(t_opt, out_start + 0.5), max(t_fol, t_opt + 0.5)
+    js.append(f'tl.fromTo("#outro .opt", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)", stagger: 0.12}}, {T(t_opt)});')
+    js.append(f'tl.fromTo("#outro .follow", {{scale: 0.6, opacity: 0}}, {{scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)"}}, {T(t_fol)});')
+    js.append(f'tl.fromTo("#outro .hint", {{opacity: 0}}, {{opacity: 1, duration: 0.25}}, {T(t_opt + 0.3)});')
+    n_beat = int((dur - t_fol - 0.9) // 1.2) // 2 * 2  # 结尾停得久：选项轻轻呼吸，不停成一张图
+    if n_beat >= 2:
+        js.append(f'tl.fromTo("#outro .opts, #outro .follow", {{y: 0}}, {{y: -12, duration: 0.6, ease: "sine.inOut", yoyo: true, repeat: {n_beat * 2 - 1}, stagger: 0.15, immediateRender: false}}, {T(t_fol + 0.6)});')
+    if data.get("ask"):
+        events.append((out_start + 0.3, "chime"))
+    said = [(p, round(a, 3), round(b, 3)) for p, a, b, *_ in _pieces(G, spoken, times, S, skip={len(times) - 1})]
+    info = json.dumps({"pieces": said, "starts": [round(x, 3) for x in starts], "end": round(out_start, 3)}, ensure_ascii=False).replace("</", "<\\/")
+    lib = open(os.path.join(G.HERE, "motion.js"), encoding="utf-8").read()
+    js.append(f"\nwindow.MOTION = {info}; window.__mtl = tl;\n{lib}\n(function () {{\n{src}\n}})();\nM._end();\n")
+    css = f"""
+      html, body, #root {{ background: #F3ECDF; color: #221C18; }}
+      #mpaper {{ position: absolute; inset: 0; background-color: #F3ECDF; background-image: radial-gradient(#dccfb9 2.4px, transparent 3px); background-size: 54px 54px; }}
+      #mstage {{ position: absolute; inset: 0; overflow: hidden; }}
+      #mcam {{ position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }}
+      #mworld {{ position: absolute; left: 0; top: 0; overflow: visible; font-family: "ZenHei", sans-serif; font-weight: 900; }}
+      #ailabel {{ color: #6b5d50; border-color: #a89a88; background: rgba(255,251,243,0.7); }}
+      .srcf {{ color: #6b5d50; background: rgba(255,251,243,0.7); }}
+      #hook {{ position: absolute; left: 60px; right: 170px; top: 230px; font-weight: 900; line-height: 1.25; white-space: nowrap; }}
+      #hook em, .cap em {{ font-style: normal; color: #d93a27; }}
+      .lt {{ position: absolute; left: 60px; top: 196px; display: flex; align-items: center; gap: 20px; white-space: nowrap; }}
+      .ltag {{ font-size: 36px; font-weight: 800; padding: 8px 20px; border-radius: 12px; background: #221C18; color: #FFFBF3; }}
+      .ltt {{ font-weight: 900; -webkit-text-stroke: 0.03em currentColor; }}
+      .cap {{ position: absolute; left: 50px; right: 160px; top: 1440px; text-align: center; }}
+      .cap span {{ display: inline-block; font-size: 64px; font-weight: 900; line-height: 1.25; white-space: nowrap; -webkit-text-stroke: 0.035em currentColor; }}
+      #outro {{ position: absolute; inset: 0; }}
+      #outro .askq {{ text-shadow: none; }}
+      #outro .opt {{ background: #FFFBF3; border: 6px solid #221C18; font-size: inherit; height: 210px; padding: 0 12px; white-space: nowrap; }}
+      #outro .opt b {{ width: 84px; height: 84px; font-size: 54px; }}
+      #outro .hint {{ color: #6b5d50; font-size: 44px; }}
+      #outro .follow {{ color: #fff; background: #e5432f; }}
+"""
+    _page(G, data, S, ctx, dur, times, css, "\n".join(body), js, extra_text=re.sub(r"[\x00-\x7f]", "", src + lib) + "¥…")
+    return events, ["motion"] * n

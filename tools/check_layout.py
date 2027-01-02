@@ -51,6 +51,27 @@ def sample_times(page):
     return keep
 
 
+def motion_cuts(page):
+    """代码动效里镜头切换的时刻：切换的 0.7 秒里整个画面在平移，旧镜头的字必然有一半在画面外，不算出框。"""
+    m = re.search(r"window\.MOTION = (\{.*?\}); window\.__mtl", page, re.S)
+    if not m:
+        return []
+    info = json.loads(m[1].replace("<\\/", "</"))
+    strip = lambda x: re.sub(r"[\s，。、！？；：,.!?;:“”「」《》（）()…—]", "", x)
+    chars = [(c, a + (b - a) * i / len(strip(p))) for p, a, b in info["pieces"] for i, c in enumerate(strip(p))]
+    text, cuts = "".join(c for c, _ in chars), [0.0]
+    for w in re.findall(r"""^\s*M\.scene\(\s*(\d+|"[^"\n]*"|'[^'\n]*')""", page, re.M)[1:]:
+        if w.isdigit():
+            cuts += info["starts"][int(w) - 1:int(w)]
+            continue
+        i = -1
+        while (i := text.find(strip(w[1:-1]), i + 1)) >= 0:
+            if chars[i][1] >= cuts[-1] - 0.3:
+                cuts.append(chars[i][1] - 0.25)
+                break
+    return cuts[1:]
+
+
 def judge(issues):
     """从 inspect 的结果里挑出文字问题。"""
     must, warn = [], []
@@ -73,16 +94,25 @@ def judge(issues):
     return list(dict.fromkeys(must)), list(dict.fromkeys(warn))
 
 
+def motion_errors(hf, proj, env):
+    r = subprocess.run([hf, "validate", "--no-contrast", "--json"], cwd=proj, env=env, capture_output=True, text=True, timeout=120)
+    errs = json.loads(r.stdout[r.stdout.index("{"):]).get("errors") or []
+    return list(dict.fromkeys("motion.js：" + str(e.get("text") or e.get("message") or e)[:300] for e in errs))
+
+
 def check(proj, hf=None):
     page = open(os.path.join(proj, "index.html"), encoding="utf-8").read()
     bad = stray(page)
     hf = hf or os.path.join(HERE, "node_modules", ".bin", "hyperframes")
-    ts = sample_times(page)
+    cuts = motion_cuts(page)
+    ts = [t for t in sample_times(page) if not any(-0.3 <= t - c <= 0.5 for c in cuts)]
     env = {**os.environ, "HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
     try:
         r = subprocess.run([hf, "inspect", "--json", "--max-issues", "400", "--at", ",".join(map(str, ts))],
                            cwd=proj, env=env, capture_output=True, text=True, timeout=180)
         must, warn = judge(json.loads(r.stdout[r.stdout.index("{"):])["issues"])
+        if "window.MOTION" in page:  # 代码动效：浏览器里真跑一遍，报错和画面空档都要改
+            must = motion_errors(hf, proj, env) + must
     except Exception as e:  # noqa: BLE001
         return [], bad + [f"排版检查没跑成（{type(e).__name__}），请仔细看检查帧里的文字有没有出框、重叠"]
     return must, bad + warn

@@ -499,11 +499,20 @@ def main():
     global NEXT
     NEXT = budget.next_text(data)
     fmt = FM.pick(data, S)
+    if fmt == "motion":  # 代码动效（试验）：没有能用的 motion.js 就退回柔光卡片，照常出片
+        why = FM.motion_source(data, os.path.dirname(os.path.abspath(src)))[1]
+        if why:
+            print(f"提醒：代码动效用不了（{why}），这一期退回柔光卡片")
+            data["format"] = fmt = "soft"
     if fmt == "quiz":  # 答题挑战：开场念题目和选项，念完留 3 秒给观众想
         data["intro"] = FM.quiz_intro(sys.modules[__name__], data)
     # 结尾：有 ask 就先抛互动问题，再请关注；拼法和 make.py 的时长预检共用 budget.py
+    own_outro = "outro" in data
     data["intro"] = budget.intro_text(data, S)
     data["outro"] = budget.outro_text(data, S)
+    if fmt == "motion" and not own_outro and str(data.get("ask") or "").strip():
+        # 代码动效的结尾页只有字，停久了人就划走：只念问题，选项和「关注我」写在画面上，3 秒左右收住
+        data["outro"] = data["ask"].strip()
     vs = S.get("voice") or {}  # 频道的配音语气：mood 默认语气，intro_mood / outro_mood 开场和结尾
     lines = ([{"text": data["intro"], "mood": data.get("intro_mood") or vs.get("intro_mood", "轻快")}]
              + [{"text": spoken_item(i, it["say"], SC.numbering(S)), "mood": it.get("mood") or vs.get("mood", "平稳"), "pace": it.get("pace") or vs.get("pace")}
@@ -533,7 +542,7 @@ def main():
     fxinfo = {}
     try:  # 效果层：字幕风格、关键词标注、数字滚轮、段落转场（见 fx.py）
         import fx
-        fxinfo = fx.apply(proj, S, data, times, fmt)
+        fxinfo = fx.apply(proj, S, data, times, fmt) if fmt != "motion" else {}  # 代码动效自己管画面，不叠随机效果
         if fxinfo:
             print("效果：" + fxinfo["desc"])
     except Exception as e:
